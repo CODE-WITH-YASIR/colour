@@ -11,6 +11,7 @@ import {
   PenTool,
   Save,
   ShieldCheck,
+  Sparkles,
 } from "lucide-react";
 import { validateTokensAccessibility } from "@/lib/color/accessibility";
 import { buildPaletteScales } from "@/lib/color/harmony";
@@ -19,6 +20,7 @@ import {
   createInitialStudioState,
   studioReducer,
 } from "@/lib/editor/studio-reducer";
+import { buildMasterImplementationPrompt } from "@/lib/export/master-prompt";
 import { scorePalette } from "@/lib/recommendation/palette-ranker";
 import { AccessibilityReportView } from "./AccessibilityReportView";
 import { ExportStudioView } from "./ExportStudioView";
@@ -29,6 +31,7 @@ import { ElementExplorerPanel } from "./studio/ElementExplorerPanel";
 import { HistoryTimelinePanel } from "./studio/HistoryTimelinePanel";
 import { InfiniteColourExplorer } from "./studio/InfiniteColourExplorer";
 import { LiveStudioCanvas } from "./studio/LiveStudioCanvas";
+import { MasterPromptModal } from "./studio/MasterPromptModal";
 import { TokenManagerView } from "./studio/TokenManagerView";
 import type {
   DiscoveredElementNode,
@@ -68,6 +71,9 @@ export function AnalysisWorkspace({
   const [activeTab, setActiveTab] = useState<WorkspaceTab>("studio");
   const [savingState, setSavingState] = useState<"saved" | "saving" | "unsaved">("saved");
   const [projectId] = useState<string>(initialProject?.id ?? initialAnalysis.id);
+  const [promptModalOpen, setPromptModalOpen] = useState(false);
+  const [regenSeed, setRegenSeed] = useState(1);
+  const [isRegeneratingAll, setIsRegeneratingAll] = useState(false);
 
   const initialDirection =
     initialAnalysis.palettes.find(
@@ -111,8 +117,9 @@ export function AnalysisWorkspace({
   const basePalette = useMemo(
     () =>
       analysis.palettes.find((p) => p.id === studio.present.selectedDirectionId) ??
+      analysis.alternativePalettes?.find((p) => p.id === studio.present.selectedDirectionId) ??
       analysis.palettes[0],
-    [analysis.palettes, studio.present.selectedDirectionId]
+    [analysis.palettes, analysis.alternativePalettes, studio.present.selectedDirectionId]
   );
 
   // Merge selected direction + polarity + user tokenOverrides into live effective RecommendedPalette
@@ -282,6 +289,61 @@ export function AnalysisWorkspace({
     void sendFeedback(palette, "save");
   };
 
+  const handleRegenerateAllDirections = async () => {
+    setIsRegeneratingAll(true);
+    try {
+      const lockedMap: Partial<Record<SemanticRoleKey, string>> = {};
+      for (const role of basePalette.lockedRoles) {
+        lockedMap[role] = effectivePalette.tokens[role].hex;
+      }
+      const nextSeed = regenSeed + 1;
+      setRegenSeed(nextSeed);
+
+      const res = await fetch("/api/palettes/regenerate-all", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          analysis,
+          regenerationSeed: nextSeed,
+          lockedRoles: lockedMap,
+        }),
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        palettes: RecommendedPalette[];
+        alternativePalettes: RecommendedPalette[];
+      };
+      setAnalysis((prev) => ({
+        ...prev,
+        palettes: data.palettes,
+        alternativePalettes: data.alternativePalettes,
+      }));
+      if (data.palettes[0]) {
+        dispatch({
+          type: "SELECT_DIRECTION",
+          directionId: data.palettes[0].id,
+          polarity: data.palettes[0].themePolarity,
+        });
+      }
+    } finally {
+      setIsRegeneratingAll(false);
+    }
+  };
+
+  const generateMasterPromptText = useCallback(() => {
+    const versionLabel =
+      studio.snapshots[0]?.name ??
+      `Live Draft (${studio.history.length} edit${studio.history.length === 1 ? "" : "s"})`;
+    return buildMasterImplementationPrompt({
+      analysis,
+      palette: effectivePalette,
+      tokenOverrides: studio.present.tokenOverrides,
+      customTokens: studio.present.customTokens,
+      elementOverrides: studio.present.elementOverrides,
+      versionLabel,
+    });
+  }, [analysis, effectivePalette, studio]);
+
   const tabs: Array<{ id: WorkspaceTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
     { id: "studio", label: "Live Studio Editor", icon: PenTool },
     { id: "intelligence", label: "Website Intelligence", icon: FileSearch },
@@ -353,6 +415,16 @@ export function AnalysisWorkspace({
           >
             <Save className="h-3 w-3" />
             Save Project
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setPromptModalOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1 text-[11px] font-semibold text-white transition-opacity hover:opacity-95"
+            style={{ backgroundColor: "var(--chroma-accent)" }}
+          >
+            <Sparkles className="h-3 w-3" />
+            <span>IMPORT DESIGN / AI PROMPT</span>
           </button>
         </div>
       </div>
@@ -450,8 +522,10 @@ export function AnalysisWorkspace({
       {activeTab === "palettes" && (
         <PaletteRecommendationsView
           palettes={analysis.palettes}
+          alternativePalettes={analysis.alternativePalettes}
           selectedId={studio.present.selectedDirectionId}
           useCounterpartTheme={studio.present.themePolarity !== basePalette.themePolarity}
+          isRegeneratingAll={isRegeneratingAll}
           onToggleCounterpartTheme={() =>
             dispatch({
               type: "SET_THEME_POLARITY",
@@ -459,7 +533,9 @@ export function AnalysisWorkspace({
             })
           }
           onSelect={(id) => {
-            const target = analysis.palettes.find((p) => p.id === id);
+            const target =
+              analysis.palettes.find((p) => p.id === id) ??
+              analysis.alternativePalettes?.find((p) => p.id === id);
             if (target) {
               dispatch({
                 type: "SELECT_DIRECTION",
@@ -485,6 +561,7 @@ export function AnalysisWorkspace({
             void sendFeedback(p, signal);
           }}
           onSavePalette={(p) => void handleSavePaletteLibrary(p)}
+          onRegenerateAll={() => void handleRegenerateAllDirections()}
         />
       )}
 
@@ -551,6 +628,14 @@ export function AnalysisWorkspace({
           elementOverrides={studio.present.elementOverrides}
         />
       )}
+
+      <MasterPromptModal
+        open={promptModalOpen}
+        initialPrompt={promptModalOpen ? generateMasterPromptText() : ""}
+        versionLabel={studio.snapshots[0]?.name ?? `Live Studio (${studio.history.length} edits)`}
+        onClose={() => setPromptModalOpen(false)}
+        onRegenerate={generateMasterPromptText}
+      />
     </div>
   );
 }

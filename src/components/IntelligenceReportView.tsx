@@ -9,6 +9,69 @@ export function IntelligenceReportView({ analysis }: { analysis: WebsiteAnalysis
 
   return (
     <div className="space-y-6">
+      {/* Universal Analysis Manifest & Repository Architecture */}
+      {(analysis.manifest || analysis.repositoryContext) && (
+        <div className="grid gap-4 lg:grid-cols-2">
+          {analysis.manifest && (
+            <div className="chroma-card p-5 text-xs">
+              <span className="font-mono text-[10px] uppercase tracking-wider" style={{ color: "var(--chroma-ink-muted)" }}>
+                Analysis Manifest • {analysis.inputKind ?? "website"}
+              </span>
+              <h3 className="mt-1 text-sm font-semibold">
+                Inspected Sources ({analysis.manifest.sourcesAnalyzed.length}) • {analysis.manifest.totalFilesInspected} files
+              </h3>
+              <ul className="mt-2.5 space-y-1.5">
+                {analysis.manifest.sourcesAnalyzed.map((s, idx) => (
+                  <li key={idx} className="chroma-card-subtle flex justify-between gap-2 px-3 py-2">
+                    <span className="font-medium">{s.name}</span>
+                    <span className="font-mono text-[11px]" style={{ color: "var(--chroma-ink-muted)" }}>{s.details}</span>
+                  </li>
+                ))}
+              </ul>
+              {analysis.manifest.unsupportedFormats.length > 0 && (
+                <p className="mt-2 text-[11px]" style={{ color: "var(--chroma-warning)" }}>
+                  Unsupported: {analysis.manifest.unsupportedFormats.map((u) => u.name).join(", ")}
+                </p>
+              )}
+              {analysis.manifest.limitations.length > 0 && (
+                <p className="mt-2 text-[11px]" style={{ color: "var(--chroma-ink-muted)" }}>
+                  {analysis.manifest.limitations[0]}
+                </p>
+              )}
+            </div>
+          )}
+
+          {analysis.repositoryContext && (
+            <div className="chroma-card p-5 text-xs">
+              <span className="font-mono text-[10px] uppercase tracking-wider" style={{ color: "var(--chroma-ink-muted)" }}>
+                Repository Architecture
+              </span>
+              <h3 className="mt-1 text-sm font-semibold">
+                {analysis.repositoryContext.framework} ({analysis.repositoryContext.language}) • {analysis.repositoryContext.stylingApproach}
+              </h3>
+              <dl className="mt-3 space-y-1.5">
+                <div className="flex justify-between gap-2">
+                  <dt style={{ color: "var(--chroma-ink-muted)" }}>Routes/Pages</dt>
+                  <dd className="font-mono text-[11px]">{analysis.repositoryContext.pagesAndRoutes.length} discovered</dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt style={{ color: "var(--chroma-ink-muted)" }}>Components</dt>
+                  <dd className="font-mono text-[11px] truncate max-w-[260px]">
+                    {analysis.repositoryContext.componentNames.slice(0, 6).join(", ") || "—"}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt style={{ color: "var(--chroma-ink-muted)" }}>Design Files</dt>
+                  <dd className="font-mono text-[11px] truncate max-w-[260px]">
+                    {analysis.repositoryContext.designSystemFiles.slice(0, 4).join(", ") || "—"}
+                  </dd>
+                </div>
+              </dl>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Status Banner if blocked / partial */}
       {extraction.status !== "success" && (
         <div

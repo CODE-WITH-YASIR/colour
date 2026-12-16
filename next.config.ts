@@ -3,7 +3,7 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   outputFileTracingRoot: path.join(__dirname),
-  serverExternalPackages: ["playwright", "pngjs", "cheerio"],
+  serverExternalPackages: ["playwright", "pngjs", "cheerio", "fflate", "jpeg-js"],
   images: {
     unoptimized: true,
   },

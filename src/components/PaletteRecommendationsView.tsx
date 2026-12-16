@@ -6,6 +6,7 @@ import {
   Check,
   Copy,
   Moon,
+  RefreshCw,
   ShieldCheck,
   ShieldAlert,
   Sun,
@@ -16,12 +17,15 @@ import type { RecommendedPalette, SemanticRoleKey } from "@/types/chroma";
 
 interface Props {
   palettes: RecommendedPalette[];
+  alternativePalettes?: RecommendedPalette[];
   selectedId: string;
   useCounterpartTheme: boolean;
+  isRegeneratingAll?: boolean;
   onToggleCounterpartTheme: () => void;
   onSelect: (id: string) => void;
   onFeedback: (palette: RecommendedPalette, signal: "like" | "reject") => void;
   onSavePalette: (palette: RecommendedPalette) => void;
+  onRegenerateAll?: () => void;
 }
 
 const PREVIEW_ROLES: Array<{ key: SemanticRoleKey; label: string }> = [
@@ -37,15 +41,19 @@ const PREVIEW_ROLES: Array<{ key: SemanticRoleKey; label: string }> = [
 
 export function PaletteRecommendationsView({
   palettes,
+  alternativePalettes = [],
   selectedId,
   useCounterpartTheme,
+  isRegeneratingAll = false,
   onToggleCounterpartTheme,
   onSelect,
   onFeedback,
   onSavePalette,
+  onRegenerateAll,
 }: Props) {
   const [copiedHex, setCopiedHex] = useState<string | null>(null);
   const [savedToastId, setSavedToastId] = useState<string | null>(null);
+  const [showAlternatives, setShowAlternatives] = useState(false);
 
   const activePalette = palettes.find((p) => p.id === selectedId) ?? palettes[0];
   if (!activePalette) return null;
@@ -90,25 +98,57 @@ export function PaletteRecommendationsView({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={onToggleCounterpartTheme}
-          className="flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors"
-          style={{
-            borderColor: "var(--chroma-border-strong)",
-            backgroundColor: "var(--chroma-surface)",
-          }}
-        >
-          {useCounterpartTheme ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
-          <span>
-            Viewing{" "}
-            {useCounterpartTheme
-              ? activePalette.themePolarity === "light"
-                ? "Dark Counterpart"
-                : "Light Counterpart"
-              : `${activePalette.themePolarity === "light" ? "Light" : "Dark"} Primary`}
-          </span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {onRegenerateAll && (
+            <button
+              type="button"
+              disabled={isRegeneratingAll}
+              onClick={onRegenerateAll}
+              className="flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors disabled:opacity-50"
+              style={{
+                borderColor: "var(--chroma-border-strong)",
+                backgroundColor: "var(--chroma-surface)",
+              }}
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${isRegeneratingAll ? "animate-spin" : ""}`} />
+              <span>{isRegeneratingAll ? "Exploring Space..." : "Regenerate 5 Directions"}</span>
+            </button>
+          )}
+
+          {alternativePalettes.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowAlternatives((v) => !v)}
+              className="rounded-lg border px-3 py-1.5 text-xs font-medium"
+              style={{
+                borderColor: "var(--chroma-border-strong)",
+                backgroundColor: "var(--chroma-surface)",
+              }}
+            >
+              {showAlternatives ? "Hide Alternatives" : `Explore More (${alternativePalettes.length})`}
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={onToggleCounterpartTheme}
+            className="flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors"
+            style={{
+              borderColor: "var(--chroma-border-strong)",
+              backgroundColor: "var(--chroma-surface)",
+            }}
+          >
+            {useCounterpartTheme ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+            <span>
+              Viewing{" "}
+              {useCounterpartTheme
+                ? activePalette.themePolarity === "light"
+                  ? "Dark Counterpart"
+                  : "Light Counterpart"
+                : `${activePalette.themePolarity === "light" ? "Light" : "Dark"} Primary`}
+            </span>
+          </button>
+        </div>
       </div>
 
       {/* 5 Palette Direction Cards */}
@@ -215,6 +255,38 @@ export function PaletteRecommendationsView({
           );
         })}
       </div>
+
+      {/* Runner-up Alternatives (#6+) */}
+      {showAlternatives && alternativePalettes.length > 0 && (
+        <div className="chroma-card space-y-3 p-4">
+          <p className="font-mono text-[10px] uppercase tracking-wider" style={{ color: "var(--chroma-ink-muted)" }}>
+            Additional Candidates from Search Space
+          </p>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            {alternativePalettes.slice(0, 5).map((alt) => {
+              const t = alt.tokens;
+              return (
+                <button
+                  key={alt.id}
+                  type="button"
+                  onClick={() => onSelect(alt.id)}
+                  className="chroma-card-subtle p-3 text-left transition-colors hover:border-blue-600"
+                >
+                  <p className="truncate text-xs font-semibold">{alt.name}</p>
+                  <p className="font-mono text-[10px]" style={{ color: "var(--chroma-ink-muted)" }}>
+                    Score {alt.scores.overallScore} • {alt.harmony}
+                  </p>
+                  <div className="mt-2 flex h-5 overflow-hidden rounded border" style={{ borderColor: "var(--chroma-border)" }}>
+                    {[t.background.hex, t.surface.hex, t.primary.hex, t.accent.hex, t.bodyText.hex].map((hex, i) => (
+                      <div key={i} className="flex-1" style={{ backgroundColor: hex }} />
+                    ))}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Selected Direction Deep Dive */}
       <div className="grid gap-6 lg:grid-cols-3">

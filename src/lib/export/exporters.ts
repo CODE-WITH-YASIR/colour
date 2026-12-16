@@ -295,6 +295,129 @@ export function exportRgbList(
   return [...semanticLines, ...customLines].join("\n");
 }
 
+export function exportMarkdownSpecification(
+  analysis: WebsiteAnalysisResult,
+  palette: RecommendedPalette,
+  customTokens: CustomTokenEntry[] = []
+): string {
+  const tokenRows = (Object.keys(palette.tokens) as SemanticRoleKey[])
+    .map((role) => {
+      const c = palette.tokens[role];
+      return `| \`--color-${role}\` | \`${c.hex}\` | \`${formatRgbCss(c.rgb)}\` | \`${formatOklchCss(c.oklch)}\` |`;
+    })
+    .join("\n");
+
+  const customBlock =
+    customTokens.length > 0
+      ? `\n### Custom Tokens\n${customTokens.map((ct) => `- \`--${ct.name.replace(/^--/, "")}\` (${ct.group}): \`${ct.hex}\``).join("\n")}\n`
+      : "";
+
+  return `# ${analysis.extraction.hostname} — CHROMA Design System Specification
+
+- **Direction:** ${palette.name} (${palette.direction})
+- **Industry:** ${analysis.brand.primaryIndustry.label}
+- **WCAG 2.2 AA:** ${palette.accessibility.aaPassCount}/${palette.accessibility.totalChecks} checks passing
+
+## Semantic Color Tokens
+| Token | HEX | RGB | OKLCH |
+|---|---|---|---|
+${tokenRows}
+${customBlock}
+## Integration Guide
+1. Copy the CSS custom properties (\`:root\` and \`[data-theme="dark"]\`) into your global stylesheet.
+2. Map Tailwind or component theme tokens to \`var(--color-*)\` references.
+3. Verify keyboard focus rings (\`--color-focus: ${palette.tokens.focusRing.hex}\`) remain >= 3:1 visible.
+`;
+}
+
+export function downloadPngPaletteBoard(
+  analysis: WebsiteAnalysisResult,
+  palette: RecommendedPalette
+): void {
+  const canvas = document.createElement("canvas");
+  const width = 1200;
+  const height = 720;
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+
+  ctx.fillStyle = "#FAFAFB";
+  ctx.fillRect(0, 0, width, height);
+
+  ctx.fillStyle = "#0C0E13";
+  ctx.font = "bold 28px Inter, system-ui, sans-serif";
+  ctx.fillText(`CHROMA INTELLIGENCE — ${palette.name}`, 48, 62);
+
+  ctx.fillStyle = "#424856";
+  ctx.font = "16px Inter, system-ui, sans-serif";
+  ctx.fillText(
+    `${analysis.extraction.hostname} • ${analysis.brand.primaryIndustry.label} • WCAG 2.2 AA ${palette.accessibility.aaPassCount}/${palette.accessibility.totalChecks}`,
+    48,
+    92
+  );
+
+  const roles: Array<{ key: SemanticRoleKey; label: string }> = [
+    { key: "background", label: "Background" },
+    { key: "surface", label: "Surface" },
+    { key: "elevatedSurface", label: "Elevated" },
+    { key: "primary", label: "Primary" },
+    { key: "secondary", label: "Secondary" },
+    { key: "accent", label: "Accent" },
+    { key: "cta", label: "CTA" },
+    { key: "headingText", label: "Heading" },
+    { key: "bodyText", label: "Body Text" },
+    { key: "mutedText", label: "Muted" },
+    { key: "border", label: "Border" },
+    { key: "focusRing", label: "Focus Ring" },
+    { key: "success", label: "Success" },
+    { key: "warning", label: "Warning" },
+    { key: "error", label: "Error" },
+  ];
+
+  const cols = 5;
+  const cardW = 208;
+  const cardH = 165;
+  const gap = 16;
+  const startX = 48;
+  const startY = 128;
+
+  roles.forEach((item, idx) => {
+    const col = idx % cols;
+    const row = Math.floor(idx / cols);
+    const x = startX + col * (cardW + gap);
+    const y = startY + row * (cardH + gap);
+    const token = palette.tokens[item.key];
+
+    ctx.fillStyle = "#FFFFFF";
+    ctx.strokeStyle = "#E2E8F0";
+    ctx.lineWidth = 1;
+    ctx.fillRect(x, y, cardW, cardH);
+    ctx.strokeRect(x, y, cardW, cardH);
+
+    ctx.fillStyle = token.hex;
+    ctx.fillRect(x + 1, y + 1, cardW - 2, 96);
+
+    ctx.fillStyle = "#0C0E13";
+    ctx.font = "bold 14px Inter, system-ui, sans-serif";
+    ctx.fillText(item.label, x + 12, y + 120);
+
+    ctx.fillStyle = "#424856";
+    ctx.font = "13px monospace";
+    ctx.fillText(token.hex, x + 12, y + 142);
+
+    ctx.fillStyle = "#6B7280";
+    ctx.font = "11px monospace";
+    ctx.fillText(`L${Math.round(token.oklch.l * 100)} C${token.oklch.c.toFixed(2)} H${Math.round(token.oklch.h)}`, x + 84, y + 142);
+  });
+
+  const dataUrl = canvas.toDataURL("image/png");
+  const a = document.createElement("a");
+  a.href = dataUrl;
+  a.download = `chroma-${analysis.extraction.hostname}-${palette.id}-board.png`;
+  a.click();
+}
+
 export async function downloadPalettePdfReport(
   analysis: WebsiteAnalysisResult,
   palette: RecommendedPalette

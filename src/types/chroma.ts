@@ -250,7 +250,12 @@ export interface ScoringWeights {
   visualHierarchy: number;
   textReadability: number;
   accessibility: number;
+  componentCompatibility?: number;
   originality: number;
+  visualDistinction?: number;
+  themeAdaptability?: number;
+  responsiveReadability?: number;
+  chartSuitability?: number;
   designConsistency: number;
 }
 
@@ -263,7 +268,12 @@ export interface PaletteScores {
   visualHierarchy: number;
   textReadability: number;
   accessibility: number;
+  componentCompatibility?: number;
   originality: number;
+  visualDistinction?: number;
+  themeAdaptability?: number;
+  responsiveReadability?: number;
+  chartSuitability?: number;
   designConsistency: number;
   overallScore: number;
   accessibilityGatePassed: boolean;
@@ -286,6 +296,14 @@ export interface ExtendedDirectionTokens {
   charts: string[];
   gradients: Array<{ name: string; css: string }>;
   componentTokens: Record<string, string>;
+  secondaryBackground?: string;
+  inputBackground?: string;
+  secondaryButtonBg?: string;
+  secondaryButtonText?: string;
+  linkColor?: string;
+  infoColor?: string;
+  selectionBg?: string;
+  activeStateBg?: string;
 }
 
 export interface RecommendedPalette {
@@ -558,14 +576,52 @@ export interface WorkspaceProject {
   favoriteColors: string[];
 }
 
+export type InputSourceKind =
+  | "website"
+  | "github"
+  | "zip"
+  | "image"
+  | "svg"
+  | "pdf"
+  | "code"
+  | "document"
+  | "combined";
+
+export interface AnalysisManifest {
+  sourcesAnalyzed: Array<{ kind: string; name: string; details: string }>;
+  skippedFiles: Array<{ path: string; reason: string }>;
+  unsupportedFormats: Array<{ name: string; explanation: string }>;
+  limitations: string[];
+  totalFilesInspected: number;
+}
+
+export interface RepositoryContext {
+  sourceLabel: string;
+  repoUrl?: string;
+  framework: string;
+  language: string;
+  stylingApproach: string;
+  pagesAndRoutes: string[];
+  componentNames: string[];
+  designSystemFiles: string[];
+  dependencies: string[];
+  tailwindColors: Record<string, string>;
+  themesDetected: string[];
+  filesLikelyToModify: string[];
+}
+
 export interface WebsiteAnalysisResult {
   id: string;
   url: string;
   createdAt: string;
+  inputKind?: InputSourceKind;
+  manifest?: AnalysisManifest;
+  repositoryContext?: RepositoryContext;
   extraction: ExtractedWebsiteEvidence;
   audit: VisualAudit;
   brand: BrandIntelligence;
   palettes: RecommendedPalette[];
+  alternativePalettes?: RecommendedPalette[];
   selectedPaletteId: string;
   recolorPreview: RecolorPreviewBundle;
 }

@@ -1,17 +1,20 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { Check, Copy, Download, FileText } from "lucide-react";
+import { Check, Copy, Download, FileText, Image as ImageIcon } from "lucide-react";
 import {
   downloadPalettePdfReport,
+  downloadPngPaletteBoard,
   exportCompleteJsonPalette,
   exportCssVariables,
   exportDesignTokensJson,
   exportHexList,
+  exportMarkdownSpecification,
   exportRgbList,
   exportScssVariables,
   exportTailwindConfig,
 } from "@/lib/export/exporters";
+import { buildMasterImplementationPrompt } from "@/lib/export/master-prompt";
 import type {
   CustomTokenEntry,
   ElementOverride,
@@ -35,7 +38,9 @@ type ExportFormat =
   | "w3c-json"
   | "complete-json"
   | "hex-list"
-  | "rgb-list";
+  | "rgb-list"
+  | "markdown"
+  | "master-prompt";
 
 export function ExportStudioView({
   analysis,
@@ -68,8 +73,19 @@ export function ExportStudioView({
         return exportHexList(palette, customTokens);
       case "rgb-list":
         return exportRgbList(palette, customTokens);
+      case "markdown":
+        return exportMarkdownSpecification(analysis, palette, customTokens);
+      case "master-prompt":
+        return buildMasterImplementationPrompt({
+          analysis,
+          palette,
+          tokenOverrides: {},
+          customTokens,
+          elementOverrides,
+          versionLabel: "Export Snapshot",
+        });
     }
-  }, [format, palette, useOklchCss, customTokens, elementOverrides]);
+  }, [format, palette, useOklchCss, customTokens, elementOverrides, analysis]);
 
   const handleCopy = async () => {
     await navigator.clipboard.writeText(code);
@@ -88,6 +104,8 @@ export function ExportStudioView({
       "complete-json": "palette-complete.json",
       "hex-list": "colors-hex.txt",
       "rgb-list": "colors-rgb.txt",
+      markdown: "design-spec.md",
+      "master-prompt": "master-ai-prompt.md",
     };
     const blob = new Blob([code], { type: "text/plain;charset=utf-8" });
     const url = URL.createObjectURL(blob);
@@ -117,6 +135,8 @@ export function ExportStudioView({
     { id: "complete-json", label: "Complete JSON" },
     { id: "hex-list", label: "HEX List" },
     { id: "rgb-list", label: "RGB List" },
+    { id: "markdown", label: "Markdown Spec" },
+    { id: "master-prompt", label: "AI Master Prompt" },
   ];
 
   return (
@@ -156,6 +176,16 @@ export function ExportStudioView({
           >
             <Download className="h-3.5 w-3.5" />
             <span>Download File</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => downloadPngPaletteBoard(analysis, palette)}
+            className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium"
+            style={{ borderColor: "var(--chroma-border-strong)" }}
+          >
+            <ImageIcon className="h-3.5 w-3.5" />
+            <span>PNG Board</span>
           </button>
 
           <button
