@@ -188,17 +188,9 @@ function HomeContent() {
           <div className="space-y-10">
             <section className="chroma-card chroma-grid-bg relative overflow-hidden px-6 py-10 sm:px-10 sm:py-12">
               <div className="mx-auto max-w-2xl">
-                <figure className="text-center">
-                  <blockquote className="text-2xl font-medium tracking-tight sm:text-4xl sm:leading-[1.2]">
-                    “Color is the place where our brain and the universe meet.”
-                  </blockquote>
-                  <figcaption
-                    className="mt-2.5 font-mono text-xs tracking-wide"
-                    style={{ color: "var(--chroma-ink-muted)" }}
-                  >
-                    — Paul Klee
-                  </figcaption>
-                </figure>
+                <h1 className="text-center text-2xl font-medium tracking-tight sm:text-4xl sm:leading-[1.2]">
+                  “Color is the place where our brain and the universe meet.”
+                </h1>
 
                 <UniversalInputBox
                   urlValue={urlInput}
