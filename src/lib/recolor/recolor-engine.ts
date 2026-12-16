@@ -1,0 +1,297 @@
+import * as cheerio from "cheerio";
+import { toColorCoordinates } from "@/lib/color/spaces";
+import type {
+  ExtractedWebsiteEvidence,
+  RecolorPreviewBundle,
+  SemanticTokenSet,
+} from "@/types/chroma";
+
+function resolveAbsoluteUrl(maybeRelative: string | undefined, baseUrl: string): string | undefined {
+  if (!maybeRelative) return undefined;
+  const trimmed = maybeRelative.trim();
+  if (!trimmed || trimmed.startsWith("data:") || trimmed.startsWith("javascript:")) {
+    return trimmed.startsWith("data:image/") ? trimmed : undefined;
+  }
+  try {
+    return new URL(trimmed, baseUrl).toString();
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Sanitizes captured website HTML so it can be rendered safely inside an isolated
+ * <iframe sandbox="allow-same-origin"> without running untrusted scripts or leaking cookies.
+ */
+export function sanitizeHtmlForPreview(rawHtml: string, baseUrl: string): string {
+  if (!rawHtml) return "";
+
+  const $ = cheerio.load(rawHtml);
+
+  // Strip active scripts, iframes, objects, embeds, CSP meta tags, and base overrides
+  $("script, noscript, iframe, object, embed, base, meta[http-equiv]").remove();
+
+  // Strip inline event handlers & javascript: URIs
+  $("*").each((_, el) => {
+    if (el.type !== "tag") return;
+    const attribs = el.attribs ?? {};
+    for (const attrName of Object.keys(attribs)) {
+      if (attrName.toLowerCase().startsWith("on")) {
+        $(el).removeAttr(attrName);
+      }
+    }
+    const href = $(el).attr("href");
+    if (href && /^\s*javascript:/i.test(href)) {
+      $(el).attr("href", "#");
+    }
+  });
+
+  // Resolve relative stylesheet and image URLs to absolute HTTPS/HTTP URLs
+  $("link[href]").each((_, el) => {
+    const abs = resolveAbsoluteUrl($(el).attr("href"), baseUrl);
+    if (abs) $(el).attr("href", abs);
+  });
+  $("img[src]").each((_, el) => {
+    const abs = resolveAbsoluteUrl($(el).attr("src"), baseUrl);
+    if (abs) $(el).attr("src", abs);
+  });
+
+  // Neutralize form submissions and link navigation inside the preview sandbox
+  $("a").attr("target", "_self").attr("onclick", "return false;");
+  $("form").attr("action", "#");
+
+  return $.html();
+}
+
+/**
+ * Classifies extracted site colors into source semantic buckets for recoloring.
+ */
+export function buildSourceColorMap(
+  extraction: ExtractedWebsiteEvidence
+): RecolorPreviewBundle["sourceColorMap"] {
+  const backgrounds = new Set<string>([extraction.visual.backgroundHex]);
+  const surfaces = new Set<string>([extraction.visual.surfaceHex]);
+  const texts = new Set<string>([extraction.visual.primaryTextHex]);
+  const mutedTexts = new Set<string>();
+  const borders = new Set<string>();
+  const primaries = new Set<string>();
+  const accents = new Set<string>(extraction.visual.accentHexes);
+
+  for (const sample of extraction.visual.extractedColors) {
+    const { oklch, hex } = sample;
+    if (sample.sources.includes("border")) {
+      borders.add(hex);
+      continue;
+    }
+    if (sample.sources.includes("cta") || sample.sources.includes("accent")) {
+      if (primaries.size === 0) primaries.add(hex);
+      else accents.add(hex);
+      continue;
+    }
+    if (sample.inferredRole === "background") {
+      backgrounds.add(hex);
+    } else if (sample.inferredRole === "surface") {
+      surfaces.add(hex);
+    } else if (sample.inferredRole === "text") {
+      if (oklch.l > 0.35 && oklch.l < 0.72) mutedTexts.add(hex);
+      else texts.add(hex);
+    } else if (oklch.c >= 0.06) {
+      if (primaries.size < 2) primaries.add(hex);
+      else accents.add(hex);
+    }
+  }
+
+  return {
+    backgrounds: Array.from(backgrounds).slice(0, 6),
+    surfaces: Array.from(surfaces).slice(0, 6),
+    texts: Array.from(texts).slice(0, 6),
+    mutedTexts: Array.from(mutedTexts).slice(0, 6),
+    borders: Array.from(borders).slice(0, 6),
+    primaries: Array.from(primaries).slice(0, 4),
+    accents: Array.from(accents).slice(0, 4),
+  };
+}
+
+/**
+ * Builds an isolated CSS stylesheet applying CHROMA semantic tokens onto the
+ * captured website's DOM, CSS custom properties, and structural elements.
+ */
+export function buildRecolorOverrideCss(
+  tokens: SemanticTokenSet,
+  cssVariables: Record<string, string>
+): string {
+  const varOverrides: string[] = [];
+
+  for (const [varName, value] of Object.entries(cssVariables)) {
+    try {
+      const coords = toColorCoordinates(value);
+      const { l, c } = coords.oklch;
+      let replacement = tokens.primary.hex;
+
+      if (c < 0.035) {
+        if (l > 0.9) replacement = tokens.background.hex;
+        else if (l > 0.78) replacement = tokens.surface.hex;
+        else if (l > 0.55) replacement = tokens.border.hex;
+        else if (l > 0.36) replacement = tokens.mutedText.hex;
+        else replacement = tokens.bodyText.hex;
+      } else if (/accent|highlight|cta/i.test(varName)) {
+        replacement = tokens.accent.hex;
+      } else if (/secondary/i.test(varName)) {
+        replacement = tokens.secondary.hex;
+      } else {
+        replacement = tokens.primary.hex;
+      }
+
+      varOverrides.push(`  ${varName}: ${replacement} !important;`);
+    } catch {
+      // Skip non-color custom properties safely
+    }
+  }
+
+  return `
+/* CHROMA INTELLIGENCE — Non-Destructive Isolated Recoloring Layer */
+:root {
+  --chroma-primary: ${tokens.primary.hex};
+  --chroma-secondary: ${tokens.secondary.hex};
+  --chroma-accent: ${tokens.accent.hex};
+  --chroma-bg: ${tokens.background.hex};
+  --chroma-surface: ${tokens.surface.hex};
+  --chroma-elevated: ${tokens.elevatedSurface.hex};
+  --chroma-heading: ${tokens.headingText.hex};
+  --chroma-body: ${tokens.bodyText.hex};
+  --chroma-muted: ${tokens.mutedText.hex};
+  --chroma-border: ${tokens.border.hex};
+  --chroma-cta: ${tokens.cta.hex};
+  --chroma-cta-hover: ${tokens.ctaHover.hex};
+  --chroma-cta-text: ${tokens.ctaText.hex};
+  --chroma-focus: ${tokens.focusRing.hex};
+${varOverrides.join("\n")}
+}
+
+html, body {
+  background-color: ${tokens.background.hex} !important;
+  color: ${tokens.bodyText.hex} !important;
+}
+
+header, nav, footer {
+  background-color: ${tokens.surface.hex} !important;
+  color: ${tokens.bodyText.hex} !important;
+  border-color: ${tokens.border.hex} !important;
+}
+
+main, section, article, aside {
+  border-color: ${tokens.border.hex} !important;
+}
+
+[class*="card"], [class*="panel"], [class*="box"], [class*="tile"], [class*="surface"], table, pre, code {
+  background-color: ${tokens.surface.hex} !important;
+  border-color: ${tokens.border.hex} !important;
+  color: ${tokens.bodyText.hex} !important;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  color: ${tokens.headingText.hex} !important;
+}
+
+p, li, span, td, th, label, blockquote {
+  color: ${tokens.bodyText.hex} !important;
+}
+
+small, [class*="muted"], [class*="subtle"], [class*="caption"], [class*="meta"] {
+  color: ${tokens.mutedText.hex} !important;
+}
+
+a:not([class*="btn"]):not([class*="button"]):not([role="button"]) {
+  color: ${tokens.primary.hex} !important;
+}
+
+button,
+[role="button"],
+input[type="submit"],
+a[class*="btn"],
+a[class*="button"],
+a[class*="cta"] {
+  background-color: ${tokens.cta.hex} !important;
+  color: ${tokens.ctaText.hex} !important;
+  border-color: ${tokens.cta.hex} !important;
+}
+
+button:hover,
+[role="button"]:hover,
+a[class*="btn"]:hover,
+a[class*="button"]:hover {
+  background-color: ${tokens.ctaHover.hex} !important;
+}
+
+input, select, textarea {
+  background-color: ${tokens.elevatedSurface.hex} !important;
+  color: ${tokens.bodyText.hex} !important;
+  border-color: ${tokens.border.hex} !important;
+}
+
+:focus-visible {
+  outline: 2px solid ${tokens.focusRing.hex} !important;
+  outline-offset: 2px !important;
+}
+
+[class*="badge"], [class*="tag"], [class*="pill"], [class*="chip"] {
+  background-color: ${tokens.elevatedSurface.hex} !important;
+  color: ${tokens.accent.hex} !important;
+  border-color: ${tokens.border.hex} !important;
+}
+`;
+}
+
+/**
+ * Generates the RecolorPreviewBundle including honest transformation fidelity assessment.
+ */
+export function buildRecolorPreviewBundle(
+  rawHtml: string,
+  baseUrl: string,
+  extraction: ExtractedWebsiteEvidence
+): RecolorPreviewBundle {
+  if (!rawHtml || extraction.status === "blocked" || extraction.status === "auth_required") {
+    return {
+      available: false,
+      fidelity: "unavailable",
+      fidelityReason:
+        "Target site restricted automated DOM snapshot capture; showing CHROMA structured design preview instead.",
+      sanitizedHtml: "",
+      mappedTokenCount: 0,
+      totalExtractedColors: extraction.visual.extractedColors.length,
+      sourceColorMap: buildSourceColorMap(extraction),
+    };
+  }
+
+  const sanitizedHtml = sanitizeHtmlForPreview(rawHtml, baseUrl);
+  const sourceColorMap = buildSourceColorMap(extraction);
+  const cssVarCount = Object.keys(extraction.visual.cssVariables).length;
+  const totalColors = extraction.visual.extractedColors.length;
+
+  let fidelity: RecolorPreviewBundle["fidelity"] = "approximate";
+  let fidelityReason =
+    "Approximate structural recoloring: overrides semantic backgrounds, surfaces, typography, borders, and CTAs while keeping embedded photography untouched.";
+
+  if (cssVarCount >= 8) {
+    fidelity = "high";
+    fidelityReason = `High-fidelity token mapping: ${cssVarCount} native CSS custom properties mapped alongside semantic element rules. Embedded raster images remain unaltered.`;
+  } else if (extraction.captureMethod === "demo-fixture") {
+    fidelity = "exact";
+    fidelityReason =
+      "Exact semantic token mapping across CHROMA reference HTML architecture.";
+  }
+
+  return {
+    available: sanitizedHtml.length > 0,
+    fidelity,
+    fidelityReason,
+    sanitizedHtml,
+    mappedTokenCount:
+      cssVarCount +
+      sourceColorMap.backgrounds.length +
+      sourceColorMap.texts.length +
+      sourceColorMap.primaries.length,
+    totalExtractedColors: totalColors,
+    sourceColorMap,
+  };
+}

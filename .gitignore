@@ -1,0 +1,30 @@
+# Dependencies
+/node_modules
+/.pnp
+.pnp.*
+
+# Next.js build & cache
+/.next/
+/out/
+/build
+
+# Runtime & local state
+/data/
+*.log
+npm-debug.log*
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# Testing & coverage
+/coverage/
+/playwright-report/
+/test-results/
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+*.tsbuildinfo
+next-env.d.ts

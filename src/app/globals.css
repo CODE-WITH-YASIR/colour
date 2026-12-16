@@ -1,0 +1,83 @@
+@import "tailwindcss";
+
+:root {
+  --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --chroma-bg: #fafafb;
+  --chroma-surface: #ffffff;
+  --chroma-surface-subtle: #f4f5f7;
+  --chroma-surface-elevated: #ffffff;
+  --chroma-ink: #0c0e13;
+  --chroma-ink-secondary: #424856;
+  --chroma-ink-muted: #6b7280;
+  --chroma-border: rgba(12, 14, 19, 0.09);
+  --chroma-border-strong: rgba(12, 14, 19, 0.16);
+  --chroma-accent: #1e3a8a;
+  --chroma-accent-hover: #172554;
+  --chroma-accent-soft: #eff6ff;
+  --chroma-success: #15803d;
+  --chroma-warning: #b45309;
+  --chroma-danger: #b91c1c;
+}
+
+[data-ui-theme="dark"] {
+  --chroma-bg: #0a0c10;
+  --chroma-surface: #11141b;
+  --chroma-surface-subtle: #181c26;
+  --chroma-surface-elevated: #1c212d;
+  --chroma-ink: #f3f4f6;
+  --chroma-ink-secondary: #c4c9d4;
+  --chroma-ink-muted: #8b93a5;
+  --chroma-border: rgba(255, 255, 255, 0.1);
+  --chroma-border-strong: rgba(255, 255, 255, 0.2);
+  --chroma-accent: #60a5fa;
+  --chroma-accent-hover: #93c5fd;
+  --chroma-accent-soft: rgba(59, 130, 246, 0.14);
+  --chroma-success: #4ade80;
+  --chroma-warning: #fbbf24;
+  --chroma-danger: #f87171;
+}
+
+html,
+body {
+  background-color: var(--chroma-bg);
+  color: var(--chroma-ink);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Precision hairline surface utility */
+.chroma-card {
+  background-color: var(--chroma-surface);
+  border: 1px solid var(--chroma-border);
+  border-radius: 14px;
+}
+
+.chroma-card-subtle {
+  background-color: var(--chroma-surface-subtle);
+  border: 1px solid var(--chroma-border);
+  border-radius: 12px;
+}
+
+/* Subtle architectural grid background for studio workspace */
+.chroma-grid-bg {
+  background-image:
+    linear-gradient(to right, var(--chroma-border) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--chroma-border) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #0c0e13 !important;
+  }
+}
