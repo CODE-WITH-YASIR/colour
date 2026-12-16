@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, useEffect, useState } from "react";
+import { useEffect, Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { ArrowRight, Globe, Layers, ShieldCheck, Sparkles } from "lucide-react";
 import { AnalysisProgressCard } from "@/components/AnalysisProgressCard";
@@ -22,22 +22,6 @@ function HomeContent() {
   const [analysis, setAnalysis] = useState<WebsiteAnalysisResult | null>(null);
   const [loadedProject, setLoadedProject] = useState<WorkspaceProject | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [reasoningStatus, setReasoningStatus] = useState<string>("Deterministic Engine");
-
-  useEffect(() => {
-    fetch("/api/health")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((h) => {
-        if (h?.reasoningMode) {
-          setReasoningStatus(
-            h.reasoningMode === "multimodal-llm-ready"
-              ? "AI-Enhanced + Deterministic Fallback"
-              : "Deterministic Engine (No AI Key Needed)"
-          );
-        }
-      })
-      .catch(() => undefined);
-  }, []);
 
   useEffect(() => {
     if (!requestedId && !requestedProjectId) return;
@@ -202,43 +186,19 @@ function HomeContent() {
       <main className="mx-auto max-w-[1380px] px-4 py-8 sm:px-6 sm:py-10">
         {!analysis && !isAnalyzing ? (
           <div className="space-y-10">
-            <section className="chroma-card chroma-grid-bg relative overflow-hidden p-6 sm:p-12">
-              <div className="mx-auto max-w-3xl">
-                <div className="flex flex-wrap items-center justify-center gap-2">
-                  <span
-                    className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-mono text-[11px] font-medium uppercase tracking-wider"
-                    style={{
-                      backgroundColor: "var(--chroma-surface)",
-                      borderColor: "var(--chroma-border-strong)",
-                      color: "var(--chroma-ink-secondary)",
-                    }}
+            <section className="chroma-card chroma-grid-bg relative overflow-hidden px-6 py-10 sm:px-10 sm:py-12">
+              <div className="mx-auto max-w-2xl">
+                <figure className="text-center">
+                  <blockquote className="text-2xl font-medium tracking-tight sm:text-4xl sm:leading-[1.2]">
+                    “Color is the place where our brain and the universe meet.”
+                  </blockquote>
+                  <figcaption
+                    className="mt-2.5 font-mono text-xs tracking-wide"
+                    style={{ color: "var(--chroma-ink-muted)" }}
                   >
-                    Universal Design Intelligence & Live Redesign Studio
-                  </span>
-                  <span
-                    className="rounded-full border px-2.5 py-1 font-mono text-[10px]"
-                    style={{
-                      backgroundColor: "var(--chroma-surface)",
-                      borderColor: "var(--chroma-border)",
-                      color: "var(--chroma-ink-muted)",
-                    }}
-                  >
-                    Mode: {reasoningStatus}
-                  </span>
-                </div>
-
-                <h1 className="mt-5 text-center text-3xl font-semibold tracking-tight sm:text-5xl sm:leading-[1.12]">
-                  Every Product Has a Colour Identity. Engineer Its True Potential.
-                </h1>
-
-                <p
-                  className="mx-auto mt-3.5 max-w-2xl text-center text-sm leading-relaxed"
-                  style={{ color: "var(--chroma-ink-secondary)" }}
-                >
-                  Combine any website URL, public GitHub repository, ZIP codebase, images, SVGs,
-                  PDFs, or design files. CHROMA extracts context, dynamically engineers five
-                  distinct OKLCH systems, lets you edit live, and exports an implementation-ready AI Master Prompt.
-                </p>
+                    — Paul Klee
+                  </figcaption>
+                </figure>
 
                 <UniversalInputBox
                   urlValue={urlInput}
@@ -303,7 +263,7 @@ function HomeContent() {
                   type="text"
                   value={urlInput}
                   onChange={(e) => setUrlInput(e.target.value)}
-                  placeholder="Paste any website URL or public GitHub repository URL..."
+                  placeholder="Paste any URL or drop your files..."
                   className="h-9 w-full rounded-lg border pl-9 pr-3 text-xs outline-none"
                   style={{
                     backgroundColor: "var(--chroma-surface-subtle)",
