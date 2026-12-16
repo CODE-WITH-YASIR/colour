@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { runWebsiteAnalysisPipeline } from "@/lib/orchestrator";
 
+export const maxDuration = 60;
+
 const AnalyzeRequestSchema = z.object({
   url: z.string().min(1, "URL is required").max(1024),
   polarity: z.enum(["auto", "light", "dark"]).optional(),

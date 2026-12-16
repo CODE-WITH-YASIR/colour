@@ -111,8 +111,8 @@ export function PaletteRecommendationsView({
         </button>
       </div>
 
-      {/* 4 Palette Direction Cards */}
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+      {/* 5 Palette Direction Cards */}
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
         {palettes.map((p) => {
           const isSelected = p.id === activePalette.id;
           const t = useCounterpartTheme ? p.counterpartTokens : p.tokens;
@@ -289,6 +289,29 @@ export function PaletteRecommendationsView({
               );
             })}
           </div>
+
+          {/* Design Reasoning & Extended Tokens */}
+          {activePalette.designReasoning && (
+            <div className="mt-5 chroma-card-subtle space-y-2 p-4 text-xs">
+              <p className="font-mono text-[10px] uppercase tracking-wider" style={{ color: "var(--chroma-ink-muted)" }}>
+                AI Design Reasoning ({activePalette.extendedTokens?.complexityTier ?? "standard"} token architecture)
+              </p>
+              <p><strong>Why it suits this site:</strong> {activePalette.designReasoning.whySuitsWebsite}</p>
+              <p><strong>Accent rationale:</strong> {activePalette.designReasoning.accentSelectionReason}</p>
+              <p><strong>Surface harmony:</strong> {activePalette.designReasoning.backgroundSurfaceHarmony}</p>
+              {activePalette.extendedTokens && activePalette.extendedTokens.charts.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <span className="font-mono text-[10px]" style={{ color: "var(--chroma-ink-muted)" }}>Chart Palette:</span>
+                  {activePalette.extendedTokens.charts.map((ch, idx) => (
+                    <span key={idx} className="inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[10px]" style={{ borderColor: "var(--chroma-border)" }}>
+                      <span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: ch }} />
+                      {ch}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Usage, Advantages, Drawbacks */}
           <div className="mt-6 grid gap-4 sm:grid-cols-2">

@@ -1,0 +1,259 @@
+import * as cheerio from "cheerio";
+import type { DiscoveredElementNode, ExtractedWebsiteEvidence } from "@/types/chroma";
+
+/**
+ * Extracts a hierarchical Element Explorer tree from sanitized HTML and
+ * extracted visual telemetry, covering Website, Header, Nav, Hero, Typography,
+ * Buttons, Links, Cards, Sections, Forms, Images, Footer, Charts, Backgrounds, Borders, States.
+ */
+export function buildDiscoveredElementTree(
+  rawHtml: string,
+  extraction: ExtractedWebsiteEvidence
+): DiscoveredElementNode[] {
+  const $ = rawHtml ? cheerio.load(rawHtml) : null;
+  const { visual, structure } = extraction;
+
+  const hasCards = Boolean($ && ($("[class*='card'], article").length > 0 || structure.cardCount > 0));
+  const hasForms = Boolean($ && ($("form, input, select, textarea").length > 0 || structure.formCount > 0));
+  const hasCharts = Boolean($ && ($("svg, canvas, [class*='chart']").length > 0 || (structure.chartCount ?? 0) > 0));
+  const hasImages = Boolean($ && ($("img").length > 0 || structure.imageCount > 0));
+  const hasFooter = Boolean($ && ($("footer").length > 0 || structure.hasFooter));
+
+  const primaryAccent = visual.accentHexes[0] ?? "#2563EB";
+  const borderHex = visual.borders[0] ?? "#E2E8F0";
+
+  const nodes: DiscoveredElementNode[] = [
+    {
+      id: "el-website",
+      category: "Website",
+      label: "Website Root Canvas",
+      selector: "body",
+      tagName: "body",
+      properties: {
+        background: visual.backgroundHex,
+        text: visual.primaryTextHex,
+      },
+      children: [
+        {
+          id: "el-backgrounds",
+          category: "Backgrounds",
+          label: "Page & Section Backgrounds",
+          selector: "html, body, main",
+          tagName: "main",
+          properties: {
+            background: visual.backgroundHex,
+            gradient: visual.gradients[0],
+          },
+        },
+        {
+          id: "el-borders",
+          category: "Borders",
+          label: "Global Borders & Dividers",
+          selector: "header, footer, [class*='card'], article, input",
+          tagName: "div",
+          properties: {
+            border: borderHex,
+          },
+        },
+      ],
+    },
+    {
+      id: "el-header",
+      category: "Header",
+      label: "Header & Top Bar",
+      selector: "header",
+      tagName: "header",
+      properties: {
+        background: visual.surfaceHex,
+        text: visual.primaryTextHex,
+        border: borderHex,
+      },
+      children: [
+        {
+          id: "el-navigation",
+          category: "Navigation",
+          label: `Navigation Links (${structure.navLinksCount})`,
+          selector: "header nav a, nav a",
+          tagName: "a",
+          properties: {
+            text: visual.primaryTextHex,
+            hover: primaryAccent,
+            focus: primaryAccent,
+          },
+        },
+      ],
+    },
+    {
+      id: "el-hero",
+      category: "Hero",
+      label: "Hero Section",
+      selector: "main section:first-of-type, [class*='hero']",
+      tagName: "section",
+      properties: {
+        background: visual.backgroundHex,
+        text: visual.primaryTextHex,
+        gradient: visual.gradients[0],
+      },
+    },
+    {
+      id: "el-typography",
+      category: "Typography",
+      label: "Headings & Body Copy",
+      selector: "h1, h2, h3, p",
+      tagName: "h1",
+      properties: {
+        text: visual.primaryTextHex,
+      },
+      children: [
+        {
+          id: "el-headings",
+          category: "Typography",
+          label: "Headings (H1–H6)",
+          selector: "h1, h2, h3, h4, h5, h6",
+          tagName: "h1",
+          properties: { text: visual.primaryTextHex },
+        },
+        {
+          id: "el-body-copy",
+          category: "Typography",
+          label: "Body & Muted Paragraphs",
+          selector: "p, li, small",
+          tagName: "p",
+          properties: { text: visual.primaryTextHex },
+        },
+      ],
+    },
+    {
+      id: "el-buttons",
+      category: "Buttons",
+      label: `Buttons & CTAs (${structure.buttonCount})`,
+      selector: "button, [role='button'], a[class*='btn'], a[class*='cta'], input[type='submit']",
+      tagName: "button",
+      properties: {
+        background: primaryAccent,
+        text: "#FFFFFF",
+        border: primaryAccent,
+        hover: primaryAccent,
+        active: primaryAccent,
+        focus: primaryAccent,
+        disabled: "#94A3B8",
+        borderRadius: "8px",
+        opacity: 1,
+      },
+    },
+    {
+      id: "el-links",
+      category: "Links",
+      label: "Inline Text Links",
+      selector: "a:not([class*='btn']):not([class*='button'])",
+      tagName: "a",
+      properties: {
+        text: primaryAccent,
+        hover: primaryAccent,
+        focus: primaryAccent,
+      },
+    },
+    {
+      id: "el-sections",
+      category: "Sections",
+      label: `Page Sections (${structure.sectionsCount})`,
+      selector: "main > section",
+      tagName: "section",
+      properties: {
+        background: visual.backgroundHex,
+        border: borderHex,
+      },
+    },
+    {
+      id: "el-states",
+      category: "States",
+      label: "Interactive Focus & Disabled States",
+      selector: ":focus-visible, [disabled]",
+      tagName: "button",
+      properties: {
+        focus: primaryAccent,
+        disabled: "#CBD5E1",
+      },
+    },
+  ];
+
+  if (hasCards) {
+    nodes.push({
+      id: "el-cards",
+      category: "Cards",
+      label: `Cards & Panels (${structure.cardCount})`,
+      selector: "[class*='card'], article, [class*='panel']",
+      tagName: "article",
+      properties: {
+        background: visual.surfaceHex,
+        text: visual.primaryTextHex,
+        border: borderHex,
+        borderRadius: "12px",
+        opacity: 1,
+      },
+    });
+  }
+
+  if (hasForms) {
+    nodes.push({
+      id: "el-forms",
+      category: "Forms",
+      label: `Forms & Inputs (${structure.formCount})`,
+      selector: "form, input, select, textarea",
+      tagName: "input",
+      properties: {
+        background: visual.surfaceHex,
+        text: visual.primaryTextHex,
+        border: borderHex,
+        focus: primaryAccent,
+        borderRadius: "8px",
+      },
+    });
+  }
+
+  if (hasImages) {
+    nodes.push({
+      id: "el-images",
+      category: "Images",
+      label: `Images & Media (${structure.imageCount})`,
+      selector: "img, figure",
+      tagName: "img",
+      properties: {
+        border: borderHex,
+        borderRadius: "8px",
+        opacity: 1,
+      },
+    });
+  }
+
+  if (hasCharts) {
+    nodes.push({
+      id: "el-charts",
+      category: "Charts",
+      label: `SVG Icons & Charts (${structure.svgCount})`,
+      selector: "svg, [class*='chart']",
+      tagName: "svg",
+      properties: {
+        svgFill: primaryAccent,
+        svgStroke: visual.primaryTextHex,
+      },
+    });
+  }
+
+  if (hasFooter) {
+    nodes.push({
+      id: "el-footer",
+      category: "Footer",
+      label: "Footer",
+      selector: "footer",
+      tagName: "footer",
+      properties: {
+        background: visual.surfaceHex,
+        text: visual.primaryTextHex,
+        border: borderHex,
+      },
+    });
+  }
+
+  return nodes;
+}

@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Bookmark, Clock, Layers, Moon, Settings, Sun } from "lucide-react";
+import { Bookmark, Clock, Compass, Layers, Moon, Settings, Sun } from "lucide-react";
 
 export function Navbar() {
   const pathname = usePathname();
@@ -31,6 +31,7 @@ export function Navbar() {
 
   const navItems = [
     { href: "/", label: "Studio", icon: Layers },
+    { href: "/explorer", label: "Colour Explorer", icon: Compass },
     { href: "/saved", label: "Saved Palettes", icon: Bookmark },
     { href: "/history", label: "History", icon: Clock },
     { href: "/settings", label: "Settings", icon: Settings },

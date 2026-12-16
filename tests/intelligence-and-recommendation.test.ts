@@ -41,9 +41,9 @@ describe("Brand Intelligence, Palette Engine, Recoloring & Exports", () => {
     expect(audit.weaknesses.length).toBeGreaterThan(0);
   });
 
-  it("runs full pipeline producing 4 distinct accessible palettes and respects color locking", async () => {
+  it("runs full pipeline producing 5 distinct accessible palettes and respects color locking", async () => {
     const result = await runWebsiteAnalysisPipeline("saas-telemetry", { skipSave: true });
-    expect(result.palettes).toHaveLength(4);
+    expect(result.palettes).toHaveLength(5);
 
     // Ensure genuine perceptual diversity across directions
     const primaries = result.palettes.map((p) => p.tokens.primary.hex);

@@ -100,10 +100,28 @@ export function auditExtractedVisualSystem(
     );
   }
 
+  // Detect near-duplicate colors (0.5 < DeltaE < 5.5) that cause design system drift
+  const duplicatedColors: Array<{ hexA: string; hexB: string; deltaE: number }> = [];
+  const samples = visual.extractedColors.slice(0, 12);
+  for (let i = 0; i < samples.length; i++) {
+    for (let j = i + 1; j < samples.length; j++) {
+      const dE = getDeltaE2000(samples[i].hex, samples[j].hex);
+      if (dE > 0.5 && dE < 5.5) {
+        duplicatedColors.push({ hexA: samples[i].hex, hexB: samples[j].hex, deltaE: dE });
+      }
+    }
+  }
+  if (duplicatedColors.length > 0) {
+    weaknesses.push(
+      `Repeated near-duplicate color tokens detected (${duplicatedColors[0].hexA} vs ${duplicatedColors[0].hexB}, ΔE ${duplicatedColors[0].deltaE}); consolidating into canonical tokens improves consistency.`
+    );
+  }
+
   // Compute deterministic consistency score (0-100)
   let consistencyScore = 76;
   consistencyScore -= Math.max(0, dist.distinctHueCount - 3) * 6;
   consistencyScore -= existingContrastIssues.length * 10;
+  consistencyScore -= duplicatedColors.length * 4;
   if (cssVarCount >= 6) consistencyScore += 8;
   if (dist.neutralProportion >= 0.55) consistencyScore += 6;
   consistencyScore = Math.max(25, Math.min(96, Math.round(consistencyScore)));
@@ -117,5 +135,6 @@ export function auditExtractedVisualSystem(
     neutralProportion: dist.neutralProportion,
     warmCoolBalance: dist.warmCoolBalance,
     consistencyScore,
+    duplicatedColors,
   };
 }

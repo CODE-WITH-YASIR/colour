@@ -282,6 +282,20 @@ export function classifyBrandFromEvidence(
     `Direct visitor attention cleanly toward ${content.ctaLabels[0] ? `"${content.ctaLabels[0]}"` : "primary conversion CTAs"}`,
   ];
 
+  const conversionGoals: string[] = [];
+  if (content.ctaLabels.length > 0) {
+    conversionGoals.push(`Primary conversion path via "${content.ctaLabels[0]}"`);
+  }
+  if (/pricing|trial|demo|buy|cart|book|subscribe/i.test(combinedCopy)) {
+    conversionGoals.push("Self-serve trial, booking, or purchase funnel clarity");
+  }
+  if (structure.formCount > 0) {
+    conversionGoals.push("Lead capture or interactive form completion");
+  }
+  if (conversionGoals.length === 0) {
+    conversionGoals.push("Brand trust, scannable navigation, and content engagement");
+  }
+
   inferredHypotheses.push(
     {
       claim: `Likely industry: ${primaryIndustry.label}${isMixedCategory ? ` (with ${secondaryIndustries.map((s) => s.label).join(", ")} overlap)` : ""}`,
@@ -325,6 +339,7 @@ export function classifyBrandFromEvidence(
     emotionalTone,
     professionalismLevel,
     userExperienceGoals,
+    conversionGoals,
     personalities: topPersonalities,
     overallConfidence,
     reasoningMode: "deterministic-hybrid",

@@ -44,10 +44,31 @@ export type BrandPersonality =
   | "Technical"
   | "Friendly";
 
+export type ColorFamily =
+  | "Red"
+  | "Coral"
+  | "Orange"
+  | "Amber"
+  | "Yellow"
+  | "Chartreuse"
+  | "Green"
+  | "Teal"
+  | "Cyan"
+  | "Blue"
+  | "Indigo"
+  | "Violet"
+  | "Magenta"
+  | "Pink"
+  | "Neutral";
+
 export interface RGBColor {
   r: number; // 0-255
   g: number; // 0-255
   b: number; // 0-255
+}
+
+export interface RGBAColor extends RGBColor {
+  a: number; // 0-1
 }
 
 export interface HSLColor {
@@ -56,10 +77,22 @@ export interface HSLColor {
   l: number; // 0-100
 }
 
+export interface HSVColor {
+  h: number; // 0-360
+  s: number; // 0-100
+  v: number; // 0-100
+}
+
 export interface LABColor {
   l: number; // 0-100
   a: number;
   b: number;
+}
+
+export interface LCHColor {
+  l: number; // 0-100
+  c: number;
+  h: number; // 0-360
 }
 
 export interface OKLABColor {
@@ -76,12 +109,56 @@ export interface OKLCHColor {
 
 export interface ColorCoordinates {
   hex: string;
+  hex8?: string;
+  alpha?: number;
   rgb: RGBColor;
+  rgba?: RGBAColor;
   hsl: HSLColor;
+  hsv?: HSVColor;
   lab: LABColor;
+  lch?: LCHColor;
   oklab: OKLABColor;
   oklch: OKLCHColor;
   inSrgbGamut: boolean;
+  family?: ColorFamily;
+  temperature?: "warm" | "cool" | "neutral";
+  closestName?: string;
+}
+
+export interface ColourDnaResult {
+  seed: ColorCoordinates;
+  variations: {
+    extremelyLight: ColorCoordinates[];
+    softPastel: ColorCoordinates[];
+    neutral: ColorCoordinates[];
+    original: ColorCoordinates[];
+    rich: ColorCoordinates[];
+    deep: ColorCoordinates[];
+    extremelyDark: ColorCoordinates[];
+    muted: ColorCoordinates[];
+    vibrant: ColorCoordinates[];
+    warmShifted: ColorCoordinates[];
+    coolShifted: ColorCoordinates[];
+  };
+  harmonies: {
+    complementary: ColorCoordinates[];
+    analogous: ColorCoordinates[];
+    splitComplementary: ColorCoordinates[];
+    triadic: ColorCoordinates[];
+    tetradic: ColorCoordinates[];
+    monochromatic: ColorCoordinates[];
+  };
+  accessibleTextPairings: Array<{
+    text: ColorCoordinates;
+    role: string;
+    ratio: number;
+    level: "AAA" | "AA";
+  }>;
+  suitableSurfaces: Array<{
+    surface: ColorCoordinates;
+    contrastWithSeed: number;
+    usage: string;
+  }>;
 }
 
 export type SemanticRoleKey =
@@ -194,6 +271,23 @@ export interface PaletteScores {
   heuristicDisclaimer: string;
 }
 
+export interface DesignReasoningDetail {
+  whySuitsWebsite: string;
+  targetAudience: string;
+  preservedBrandTraits: string[];
+  visualProblemsSolved: string[];
+  accentSelectionReason: string;
+  backgroundSurfaceHarmony: string;
+  accessibilityImprovements: string[];
+}
+
+export interface ExtendedDirectionTokens {
+  complexityTier: "minimal" | "standard" | "complex-app";
+  charts: string[];
+  gradients: Array<{ name: string; css: string }>;
+  componentTokens: Record<string, string>;
+}
+
 export interface RecommendedPalette {
   id: string;
   name: string;
@@ -205,6 +299,8 @@ export interface RecommendedPalette {
   advantages: string[];
   drawbacks: string[];
   suitabilityExplanation: string;
+  designReasoning?: DesignReasoningDetail;
+  extendedTokens?: ExtendedDirectionTokens;
   tokens: SemanticTokenSet;
   counterpartTokens: SemanticTokenSet;
   scales: PaletteScales;
@@ -221,9 +317,52 @@ export interface ExtractedColorSample {
   hex: string;
   count: number;
   percentage: number;
-  sources: Array<"background" | "text" | "border" | "cta" | "accent" | "css-var" | "screenshot">;
-  inferredRole: "background" | "surface" | "text" | "primary" | "accent" | "border" | "image-tone";
+  sources: Array<"background" | "text" | "border" | "cta" | "accent" | "css-var" | "screenshot" | "svg" | "logo">;
+  inferredRole: "background" | "surface" | "text" | "primary" | "accent" | "border" | "image-tone" | "logo-brand";
   oklch: OKLCHColor;
+}
+
+export type ElementCategory =
+  | "Website"
+  | "Header"
+  | "Navigation"
+  | "Hero"
+  | "Typography"
+  | "Buttons"
+  | "Links"
+  | "Cards"
+  | "Sections"
+  | "Forms"
+  | "Images"
+  | "Footer"
+  | "Charts"
+  | "Backgrounds"
+  | "Borders"
+  | "States";
+
+export interface DiscoveredElementProperties {
+  background?: string;
+  text?: string;
+  border?: string;
+  hover?: string;
+  active?: string;
+  focus?: string;
+  disabled?: string;
+  borderRadius?: string;
+  opacity?: number;
+  gradient?: string;
+  svgFill?: string;
+  svgStroke?: string;
+}
+
+export interface DiscoveredElementNode {
+  id: string;
+  category: ElementCategory;
+  label: string;
+  selector: string;
+  tagName: string;
+  properties: DiscoveredElementProperties;
+  children?: DiscoveredElementNode[];
 }
 
 export interface ExtractedWebsiteEvidence {
@@ -247,6 +386,7 @@ export interface ExtractedWebsiteEvidence {
     cardCount: number;
     imageCount: number;
     svgCount: number;
+    chartCount?: number;
     responsiveViewportChecked: boolean;
     mobileOverflowDetected: boolean;
   };
@@ -258,6 +398,7 @@ export interface ExtractedWebsiteEvidence {
     ctaLabels: string[];
     textExcerpt: string;
     language: string;
+    conversionGoals?: string[];
   };
   visual: {
     dominantTheme: "light" | "dark" | "mixed";
@@ -267,6 +408,9 @@ export interface ExtractedWebsiteEvidence {
     accentHexes: string[];
     extractedColors: ExtractedColorSample[];
     screenshotColors: ExtractedColorSample[];
+    uiDesignColors?: ExtractedColorSample[];
+    imageDominantColors?: ExtractedColorSample[];
+    logoColors?: ExtractedColorSample[];
     gradients: string[];
     borders: string[];
     shadowsCount: number;
@@ -277,6 +421,12 @@ export interface ExtractedWebsiteEvidence {
     desktopScreenshotDataUrl?: string;
     mobileScreenshotDataUrl?: string;
   };
+  technical?: {
+    svgColors: Array<{ hex: string; kind: "fill" | "stroke"; count: number }>;
+    repeatedPatterns: string[];
+    breakpoints: string[];
+  };
+  elementTree?: DiscoveredElementNode[];
 }
 
 export interface VisualAudit {
@@ -294,6 +444,7 @@ export interface VisualAudit {
   neutralProportion: number;
   warmCoolBalance: "warm" | "cool" | "balanced" | "achromatic";
   consistencyScore: number;
+  duplicatedColors?: Array<{ hexA: string; hexB: string; deltaE: number }>;
 }
 
 export interface EvidenceItem {
@@ -313,6 +464,7 @@ export interface BrandIntelligence {
   emotionalTone: string;
   professionalismLevel: "emerging" | "established" | "enterprise" | "editorial";
   userExperienceGoals: string[];
+  conversionGoals?: string[];
   personalities: Array<{ trait: BrandPersonality; confidence: number; reason: string }>;
   overallConfidence: number;
   reasoningMode: "deterministic-hybrid" | "multimodal-llm";
@@ -337,6 +489,73 @@ export interface RecolorPreviewBundle {
     primaries: string[];
     accents: string[];
   };
+}
+
+export interface ElementOverride {
+  elementId: string;
+  selector: string;
+  label: string;
+  background?: string;
+  text?: string;
+  border?: string;
+  hover?: string;
+  active?: string;
+  focus?: string;
+  disabled?: string;
+  borderRadius?: string;
+  opacity?: number;
+  gradient?: string;
+  svgFill?: string;
+  svgStroke?: string;
+}
+
+export interface CustomTokenEntry {
+  id: string;
+  name: string;
+  group: string;
+  hex: string;
+  locked?: boolean;
+  description?: string;
+}
+
+export interface EditHistoryEntry {
+  id: string;
+  timestamp: string;
+  targetType: "element" | "token" | "theme" | "snapshot";
+  targetId: string;
+  targetLabel: string;
+  property: string;
+  previousValue: string;
+  newValue: string;
+}
+
+export interface DesignSnapshot {
+  id: string;
+  name: string;
+  createdAt: string;
+  selectedDirectionId: string;
+  themePolarity: "light" | "dark";
+  tokenOverrides: Partial<Record<SemanticRoleKey, string>>;
+  customTokens: CustomTokenEntry[];
+  elementOverrides: Record<string, ElementOverride>;
+}
+
+export interface WorkspaceProject {
+  id: string;
+  url: string;
+  hostname: string;
+  createdAt: string;
+  updatedAt: string;
+  analysis: WebsiteAnalysisResult;
+  selectedDirectionId: string;
+  themePolarity: "light" | "dark";
+  tokenOverrides: Partial<Record<SemanticRoleKey, string>>;
+  customTokens: CustomTokenEntry[];
+  elementOverrides: Record<string, ElementOverride>;
+  history: EditHistoryEntry[];
+  snapshots: DesignSnapshot[];
+  recentColors: string[];
+  favoriteColors: string[];
 }
 
 export interface WebsiteAnalysisResult {

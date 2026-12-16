@@ -6,7 +6,7 @@ import { ArrowRight, Globe, Layers, ShieldCheck, Sparkles } from "lucide-react";
 import { AnalysisProgressCard } from "@/components/AnalysisProgressCard";
 import { AnalysisWorkspace } from "@/components/AnalysisWorkspace";
 import { Navbar } from "@/components/Navbar";
-import type { AnalysisProgressEvent, WebsiteAnalysisResult } from "@/types/chroma";
+import type { AnalysisProgressEvent, WebsiteAnalysisResult, WorkspaceProject } from "@/types/chroma";
 
 const REFERENCE_SPECIMENS = [
   {
@@ -32,23 +32,38 @@ const REFERENCE_SPECIMENS = [
 function HomeContent() {
   const searchParams = useSearchParams();
   const requestedId = searchParams.get("analysisId");
+  const requestedProjectId = searchParams.get("projectId");
 
   const [urlInput, setUrlInput] = useState("");
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [progressEvents, setProgressEvents] = useState<AnalysisProgressEvent[]>([]);
   const [analysis, setAnalysis] = useState<WebsiteAnalysisResult | null>(null);
+  const [loadedProject, setLoadedProject] = useState<WorkspaceProject | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!requestedId) return;
+    if (!requestedId && !requestedProjectId) return;
     let active = true;
     (async () => {
       try {
+        if (requestedProjectId) {
+          const pRes = await fetch(`/api/projects?id=${encodeURIComponent(requestedProjectId)}`);
+          if (pRes.ok) {
+            const pData = (await pRes.json()) as { project?: WorkspaceProject };
+            if (pData.project && active) {
+              setLoadedProject(pData.project);
+              setAnalysis(pData.project.analysis);
+              setUrlInput(pData.project.url);
+              return;
+            }
+          }
+        }
         const res = await fetch("/api/store");
         if (!res.ok) return;
         const data = (await res.json()) as { analyses?: WebsiteAnalysisResult[] };
         const found = data.analyses?.find((a) => a.id === requestedId);
         if (found && active) {
+          setLoadedProject(null);
           setAnalysis(found);
           setUrlInput(found.url);
         }
@@ -59,7 +74,7 @@ function HomeContent() {
     return () => {
       active = false;
     };
-  }, [requestedId]);
+  }, [requestedId, requestedProjectId]);
 
   const startAnalysis = async (targetUrl: string) => {
     const trimmed = targetUrl.trim();
@@ -70,6 +85,7 @@ function HomeContent() {
 
     setErrorMsg(null);
     setAnalysis(null);
+    setLoadedProject(null);
     setProgressEvents([]);
     setIsAnalyzing(true);
     setUrlInput(trimmed);
@@ -115,7 +131,11 @@ function HomeContent() {
           if (eventName === "progress") {
             setProgressEvents((prev) => [...prev, parsed as AnalysisProgressEvent]);
           } else if (eventName === "result") {
-            setAnalysis(parsed as WebsiteAnalysisResult);
+            const resObj = parsed as WebsiteAnalysisResult;
+            setAnalysis(resObj);
+            if (typeof window !== "undefined") {
+              window.history.replaceState(null, "", `/?projectId=${encodeURIComponent(resObj.id)}`);
+            }
           } else if (eventName === "error") {
             throw new Error(parsed.error || "Analysis failed");
           }
@@ -297,7 +317,11 @@ function HomeContent() {
                   type="button"
                   onClick={() => {
                     setAnalysis(null);
+                    setLoadedProject(null);
                     setErrorMsg(null);
+                    if (typeof window !== "undefined") {
+                      window.history.replaceState(null, "", "/");
+                    }
                   }}
                   className="h-9 rounded-lg border px-3 text-xs font-medium"
                   style={{ borderColor: "var(--chroma-border)" }}
@@ -315,7 +339,13 @@ function HomeContent() {
 
             {isAnalyzing && <AnalysisProgressCard events={progressEvents} targetUrl={urlInput} />}
 
-            {analysis && !isAnalyzing && <AnalysisWorkspace initialAnalysis={analysis} />}
+            {analysis && !isAnalyzing && (
+              <AnalysisWorkspace
+                key={loadedProject?.id ?? analysis.id}
+                initialAnalysis={analysis}
+                initialProject={loadedProject}
+              />
+            )}
           </div>
         )}
       </main>

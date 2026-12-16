@@ -84,13 +84,25 @@ export function IntelligenceReportView({ analysis }: { analysis: WebsiteAnalysis
             </div>
           </div>
 
-          <div className="mt-4">
-            <p className="font-mono text-[10px] uppercase tracking-wider" style={{ color: "var(--chroma-ink-muted)" }}>
-              Target Audience Hypothesis (Inferred)
-            </p>
-            <p className="mt-1 text-sm" style={{ color: "var(--chroma-ink-secondary)" }}>
-              {brand.targetAudience}
-            </p>
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            <div>
+              <p className="font-mono text-[10px] uppercase tracking-wider" style={{ color: "var(--chroma-ink-muted)" }}>
+                Target Audience Hypothesis (Inferred)
+              </p>
+              <p className="mt-1 text-sm" style={{ color: "var(--chroma-ink-secondary)" }}>
+                {brand.targetAudience}
+              </p>
+            </div>
+            {brand.conversionGoals && brand.conversionGoals.length > 0 && (
+              <div>
+                <p className="font-mono text-[10px] uppercase tracking-wider" style={{ color: "var(--chroma-ink-muted)" }}>
+                  Conversion & UX Goals
+                </p>
+                <p className="mt-1 text-xs" style={{ color: "var(--chroma-ink-secondary)" }}>
+                  {brand.conversionGoals.join(" • ")}
+                </p>
+              </div>
+            )}
           </div>
 
           <div className="mt-4 flex flex-wrap gap-2">
@@ -262,13 +274,13 @@ export function IntelligenceReportView({ analysis }: { analysis: WebsiteAnalysis
             ))}
           </div>
 
-          {extraction.visual.screenshotColors.length > 0 && (
+          {extraction.visual.imageDominantColors && extraction.visual.imageDominantColors.length > 0 && (
             <div className="mt-4">
               <p className="font-mono text-[10px] uppercase tracking-wider" style={{ color: "var(--chroma-ink-muted)" }}>
-                Rendered Screenshot Pixel Clusters
+                Separated Image-Dominant Colors (Excluded from UI System)
               </p>
               <div className="mt-2 flex flex-wrap gap-2">
-                {extraction.visual.screenshotColors.map((sc) => (
+                {extraction.visual.imageDominantColors.map((sc) => (
                   <div
                     key={sc.hex}
                     className="flex items-center gap-1.5 rounded-full border px-2 py-1 text-[11px]"
@@ -283,6 +295,25 @@ export function IntelligenceReportView({ analysis }: { analysis: WebsiteAnalysis
                   </div>
                 ))}
               </div>
+            </div>
+          )}
+
+          {extraction.technical && (
+            <div className="mt-4 space-y-2 border-t pt-3 text-xs" style={{ borderColor: "var(--chroma-border)" }}>
+              {extraction.technical.repeatedPatterns.length > 0 && (
+                <p style={{ color: "var(--chroma-ink-secondary)" }}>
+                  <span className="font-semibold">Repeated Patterns:</span>{" "}
+                  {extraction.technical.repeatedPatterns.join(" • ")}
+                </p>
+              )}
+              {extraction.technical.svgColors.length > 0 && (
+                <p style={{ color: "var(--chroma-ink-secondary)" }}>
+                  <span className="font-semibold">SVG Fill/Stroke:</span>{" "}
+                  <span className="font-mono text-[11px]">
+                    {extraction.technical.svgColors.slice(0, 5).map((s) => `${s.hex} (${s.kind})`).join(", ")}
+                  </span>
+                </p>
+              )}
             </div>
           )}
         </div>

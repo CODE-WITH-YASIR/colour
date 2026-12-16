@@ -4,21 +4,45 @@ import React, { useMemo, useState } from "react";
 import { Check, Copy, Download, FileText } from "lucide-react";
 import {
   downloadPalettePdfReport,
+  exportCompleteJsonPalette,
   exportCssVariables,
   exportDesignTokensJson,
+  exportHexList,
+  exportRgbList,
   exportScssVariables,
   exportTailwindConfig,
 } from "@/lib/export/exporters";
-import type { RecommendedPalette, WebsiteAnalysisResult } from "@/types/chroma";
+import type {
+  CustomTokenEntry,
+  ElementOverride,
+  RecommendedPalette,
+  WebsiteAnalysisResult,
+} from "@/types/chroma";
 
 interface Props {
   analysis: WebsiteAnalysisResult;
   palette: RecommendedPalette;
+  customTokens?: CustomTokenEntry[];
+  elementOverrides?: Record<string, ElementOverride>;
 }
 
-type ExportFormat = "css" | "tailwind" | "json" | "scss";
+type ExportFormat =
+  | "css"
+  | "css-light"
+  | "css-dark"
+  | "scss"
+  | "tailwind"
+  | "w3c-json"
+  | "complete-json"
+  | "hex-list"
+  | "rgb-list";
 
-export function ExportStudioView({ analysis, palette }: Props) {
+export function ExportStudioView({
+  analysis,
+  palette,
+  customTokens = [],
+  elementOverrides = {},
+}: Props) {
   const [format, setFormat] = useState<ExportFormat>("css");
   const [useOklchCss, setUseOklchCss] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -27,15 +51,25 @@ export function ExportStudioView({ analysis, palette }: Props) {
   const code = useMemo(() => {
     switch (format) {
       case "css":
-        return exportCssVariables(palette, useOklchCss);
-      case "tailwind":
-        return exportTailwindConfig(palette);
-      case "json":
-        return exportDesignTokensJson(palette);
+        return exportCssVariables(palette, useOklchCss, "both", customTokens);
+      case "css-light":
+        return exportCssVariables(palette, useOklchCss, "light", customTokens);
+      case "css-dark":
+        return exportCssVariables(palette, useOklchCss, "dark", customTokens);
       case "scss":
-        return exportScssVariables(palette);
+        return exportScssVariables(palette, customTokens);
+      case "tailwind":
+        return exportTailwindConfig(palette, customTokens);
+      case "w3c-json":
+        return exportDesignTokensJson(palette, customTokens, elementOverrides);
+      case "complete-json":
+        return exportCompleteJsonPalette(palette, customTokens, elementOverrides);
+      case "hex-list":
+        return exportHexList(palette, customTokens);
+      case "rgb-list":
+        return exportRgbList(palette, customTokens);
     }
-  }, [format, palette, useOklchCss]);
+  }, [format, palette, useOklchCss, customTokens, elementOverrides]);
 
   const handleCopy = async () => {
     await navigator.clipboard.writeText(code);
@@ -46,9 +80,14 @@ export function ExportStudioView({ analysis, palette }: Props) {
   const handleDownloadFile = () => {
     const extMap: Record<ExportFormat, string> = {
       css: "tokens.css",
-      tailwind: "tailwind.config.ts",
-      json: "design-tokens.json",
+      "css-light": "tokens.light.css",
+      "css-dark": "tokens.dark.css",
       scss: "tokens.scss",
+      tailwind: "tailwind.config.ts",
+      "w3c-json": "design-tokens.w3c.json",
+      "complete-json": "palette-complete.json",
+      "hex-list": "colors-hex.txt",
+      "rgb-list": "colors-rgb.txt",
     };
     const blob = new Blob([code], { type: "text/plain;charset=utf-8" });
     const url = URL.createObjectURL(blob);
@@ -68,6 +107,18 @@ export function ExportStudioView({ analysis, palette }: Props) {
     }
   };
 
+  const formatTabs: Array<{ id: ExportFormat; label: string }> = [
+    { id: "css", label: "CSS (Both)" },
+    { id: "css-light", label: "Light CSS" },
+    { id: "css-dark", label: "Dark CSS" },
+    { id: "scss", label: "SCSS" },
+    { id: "tailwind", label: "Tailwind" },
+    { id: "w3c-json", label: "W3C JSON" },
+    { id: "complete-json", label: "Complete JSON" },
+    { id: "hex-list", label: "HEX List" },
+    { id: "rgb-list", label: "RGB List" },
+  ];
+
   return (
     <div className="space-y-6">
       <div className="chroma-card flex flex-wrap items-center justify-between gap-4 p-5">
@@ -76,11 +127,14 @@ export function ExportStudioView({ analysis, palette }: Props) {
             className="font-mono text-[11px] uppercase tracking-wider"
             style={{ color: "var(--chroma-ink-muted)" }}
           >
-            Design System Export • {palette.name}
+            Professional Export Center • {palette.name}
           </span>
           <h2 className="mt-0.5 text-lg font-semibold">
-            Production Tokens & Design Intelligence Report
+            Exact Semantic Tokens, Element Overrides & PDF Report
           </h2>
+          <p className="mt-0.5 text-xs" style={{ color: "var(--chroma-ink-secondary)" }}>
+            Exports your exact edited values ({customTokens.length} custom tokens, {Object.keys(elementOverrides).length} element overrides) without silent mutation.
+          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -122,20 +176,13 @@ export function ExportStudioView({ analysis, palette }: Props) {
           className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3"
           style={{ borderColor: "var(--chroma-border)", backgroundColor: "var(--chroma-surface-subtle)" }}
         >
-          <div className="flex gap-1.5">
-            {(
-              [
-                { id: "css", label: "CSS Variables" },
-                { id: "tailwind", label: "Tailwind Config" },
-                { id: "json", label: "JSON Design Tokens" },
-                { id: "scss", label: "SCSS Variables" },
-              ] as const
-            ).map((tab) => (
+          <div className="flex flex-wrap gap-1">
+            {formatTabs.map((tab) => (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => setFormat(tab.id)}
-                className="rounded-lg px-3 py-1.5 text-xs font-medium transition-colors"
+                className="rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors"
                 style={{
                   backgroundColor: format === tab.id ? "var(--chroma-surface)" : "transparent",
                   color: format === tab.id ? "var(--chroma-ink)" : "var(--chroma-ink-secondary)",
@@ -146,7 +193,7 @@ export function ExportStudioView({ analysis, palette }: Props) {
             ))}
           </div>
 
-          {format === "css" && (
+          {(format === "css" || format === "css-light" || format === "css-dark") && (
             <label className="flex cursor-pointer items-center gap-2 text-xs">
               <input
                 type="checkbox"

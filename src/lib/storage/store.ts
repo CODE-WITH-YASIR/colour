@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { DEFAULT_SCORING_WEIGHTS } from "@/lib/recommendation/palette-ranker";
 import type {
@@ -6,6 +7,7 @@ import type {
   RecommendedPalette,
   UserSettings,
   WebsiteAnalysisResult,
+  WorkspaceProject,
 } from "@/types/chroma";
 
 export interface SavedPaletteEntry {
@@ -19,16 +21,20 @@ export interface SavedPaletteEntry {
 
 export interface ChromaStoreData {
   analyses: WebsiteAnalysisResult[];
+  projects: WorkspaceProject[];
   savedPalettes: SavedPaletteEntry[];
   feedback: FeedbackEvent[];
   settings: UserSettings;
 }
 
-const DATA_DIR = path.join(process.cwd(), "data");
+const DATA_DIR = process.env.VERCEL
+  ? path.join(os.tmpdir(), "chroma-intelligence-data")
+  : path.join(process.cwd(), "data");
 const STORE_PATH = path.join(DATA_DIR, "chroma-store.json");
 
 const DEFAULT_STORE: ChromaStoreData = {
   analyses: [],
+  projects: [],
   savedPalettes: [],
   feedback: [],
   settings: {
@@ -45,6 +51,7 @@ export async function readStore(): Promise<ChromaStoreData> {
     const parsed = JSON.parse(raw) as Partial<ChromaStoreData>;
     return {
       analyses: Array.isArray(parsed.analyses) ? parsed.analyses : [],
+      projects: Array.isArray(parsed.projects) ? parsed.projects : [],
       savedPalettes: Array.isArray(parsed.savedPalettes) ? parsed.savedPalettes : [],
       feedback: Array.isArray(parsed.feedback) ? parsed.feedback : [],
       settings: parsed.settings
@@ -65,7 +72,6 @@ export async function writeStore(data: ChromaStoreData): Promise<void> {
 
 export async function saveAnalysisRecord(result: WebsiteAnalysisResult): Promise<void> {
   const store = await readStore();
-  // Trim oversized base64 screenshots in older entries to keep local JSON fast
   const compactResult: WebsiteAnalysisResult = {
     ...result,
     extraction: {
@@ -82,6 +88,42 @@ export async function saveAnalysisRecord(result: WebsiteAnalysisResult): Promise
     ...store.analyses.filter((a) => a.id !== result.id),
   ].slice(0, 25);
   await writeStore(store);
+}
+
+export async function upsertWorkspaceProject(project: WorkspaceProject): Promise<WorkspaceProject> {
+  const store = await readStore();
+  const compactProject: WorkspaceProject = {
+    ...project,
+    updatedAt: new Date().toISOString(),
+    analysis: {
+      ...project.analysis,
+      extraction: {
+        ...project.analysis.extraction,
+        visual: {
+          ...project.analysis.extraction.visual,
+          mobileScreenshotDataUrl: undefined,
+        },
+      },
+    },
+  };
+  store.projects = [
+    compactProject,
+    ...store.projects.filter((p) => p.id !== project.id),
+  ].slice(0, 25);
+  await writeStore(store);
+  return compactProject;
+}
+
+export async function getWorkspaceProject(id: string): Promise<WorkspaceProject | null> {
+  const store = await readStore();
+  return store.projects.find((p) => p.id === id) ?? null;
+}
+
+export async function deleteWorkspaceProject(id: string): Promise<WorkspaceProject[]> {
+  const store = await readStore();
+  store.projects = store.projects.filter((p) => p.id !== id);
+  await writeStore(store);
+  return store.projects;
 }
 
 export async function savePaletteEntry(entry: SavedPaletteEntry): Promise<SavedPaletteEntry[]> {

@@ -1,6 +1,8 @@
 import * as cheerio from "cheerio";
 import { toColorCoordinates } from "@/lib/color/spaces";
 import type {
+  CustomTokenEntry,
+  ElementOverride,
   ExtractedWebsiteEvidence,
   RecolorPreviewBundle,
   SemanticTokenSet,
@@ -20,8 +22,9 @@ function resolveAbsoluteUrl(maybeRelative: string | undefined, baseUrl: string):
 }
 
 /**
- * Sanitizes captured website HTML so it can be rendered safely inside an isolated
- * <iframe sandbox="allow-same-origin"> without running untrusted scripts or leaking cookies.
+ * Sanitizes captured website HTML and instruments semantic elements with
+ * `data-chroma-el` attributes so Smart Element Selection can map clicks back
+ * to the Element Explorer without executing any untrusted page scripts.
  */
 export function sanitizeHtmlForPreview(rawHtml: string, baseUrl: string): string {
   if (!rawHtml) return "";
@@ -46,6 +49,24 @@ export function sanitizeHtmlForPreview(rawHtml: string, baseUrl: string): string
     }
   });
 
+  // Instrument structural elements for Smart Element Selection
+  $("body").attr("data-chroma-el", "el-website");
+  $("header").attr("data-chroma-el", "el-header");
+  $("header nav a, nav a").attr("data-chroma-el", "el-navigation");
+  $("main section:first-of-type, [class*='hero']").attr("data-chroma-el", "el-hero");
+  $("h1, h2, h3, h4, h5, h6").attr("data-chroma-el", "el-headings");
+  $("p, li, small").attr("data-chroma-el", "el-body-copy");
+  $("button, [role='button'], a[class*='btn'], a[class*='button'], a[class*='cta'], input[type='submit']").attr(
+    "data-chroma-el",
+    "el-buttons"
+  );
+  $("a:not([class*='btn']):not([class*='button']):not(nav a)").attr("data-chroma-el", "el-links");
+  $("[class*='card'], article, [class*='panel']").attr("data-chroma-el", "el-cards");
+  $("form, input, select, textarea").attr("data-chroma-el", "el-forms");
+  $("img, figure").attr("data-chroma-el", "el-images");
+  $("svg, [class*='chart']").attr("data-chroma-el", "el-charts");
+  $("footer").attr("data-chroma-el", "el-footer");
+
   // Resolve relative stylesheet and image URLs to absolute HTTPS/HTTP URLs
   $("link[href]").each((_, el) => {
     const abs = resolveAbsoluteUrl($(el).attr("href"), baseUrl);
@@ -57,7 +78,7 @@ export function sanitizeHtmlForPreview(rawHtml: string, baseUrl: string): string
   });
 
   // Neutralize form submissions and link navigation inside the preview sandbox
-  $("a").attr("target", "_self").attr("onclick", "return false;");
+  $("a").attr("target", "_self");
   $("form").attr("action", "#");
 
   return $.html();
@@ -112,13 +133,65 @@ export function buildSourceColorMap(
   };
 }
 
+function buildElementOverrideRules(
+  elementOverrides: Record<string, ElementOverride>
+): string {
+  const rules: string[] = [];
+
+  for (const ov of Object.values(elementOverrides)) {
+    const sel = ov.selector;
+    if (!sel) continue;
+
+    const baseProps: string[] = [];
+    if (ov.gradient) {
+      baseProps.push(`  background: ${ov.gradient} !important;`);
+    } else if (ov.background) {
+      baseProps.push(`  background-color: ${ov.background} !important;`);
+    }
+    if (ov.text) baseProps.push(`  color: ${ov.text} !important;`);
+    if (ov.border) baseProps.push(`  border-color: ${ov.border} !important;`);
+    if (ov.borderRadius) baseProps.push(`  border-radius: ${ov.borderRadius} !important;`);
+    if (typeof ov.opacity === "number") baseProps.push(`  opacity: ${ov.opacity} !important;`);
+
+    if (baseProps.length > 0) {
+      rules.push(`${sel} {\n${baseProps.join("\n")}\n}`);
+    }
+
+    if (ov.text && (ov.elementId === "el-header" || ov.elementId === "el-cards" || ov.elementId === "el-footer" || ov.elementId === "el-hero")) {
+      rules.push(`${sel} h1, ${sel} h2, ${sel} h3, ${sel} p, ${sel} span, ${sel} a { color: ${ov.text} !important; }`);
+    }
+    if (ov.hover) {
+      rules.push(`${sel}:hover { background-color: ${ov.hover} !important; }`);
+    }
+    if (ov.active) {
+      rules.push(`${sel}:active { background-color: ${ov.active} !important; }`);
+    }
+    if (ov.focus) {
+      rules.push(`${sel}:focus-visible { outline: 2px solid ${ov.focus} !important; outline-offset: 2px !important; }`);
+    }
+    if (ov.disabled) {
+      rules.push(`${sel}:disabled, ${sel}[aria-disabled="true"] { background-color: ${ov.disabled} !important; }`);
+    }
+    if (ov.svgFill) {
+      rules.push(`${sel} svg, ${sel} path, ${sel} circle, ${sel} rect { fill: ${ov.svgFill} !important; }`);
+    }
+    if (ov.svgStroke) {
+      rules.push(`${sel} svg, ${sel} path, ${sel} circle, ${sel} rect { stroke: ${ov.svgStroke} !important; }`);
+    }
+  }
+
+  return rules.join("\n");
+}
+
 /**
- * Builds an isolated CSS stylesheet applying CHROMA semantic tokens onto the
- * captured website's DOM, CSS custom properties, and structural elements.
+ * Builds an isolated CSS stylesheet applying CHROMA semantic tokens, custom tokens,
+ * and per-element overrides onto the captured website's DOM without modifying the live site.
  */
 export function buildRecolorOverrideCss(
   tokens: SemanticTokenSet,
-  cssVariables: Record<string, string>
+  cssVariables: Record<string, string>,
+  elementOverrides: Record<string, ElementOverride> = {},
+  customTokens: CustomTokenEntry[] = []
 ): string {
   const varOverrides: string[] = [];
 
@@ -148,6 +221,12 @@ export function buildRecolorOverrideCss(
     }
   }
 
+  const customVarLines = customTokens
+    .map((ct) => `  --${ct.name.replace(/^--/, "")}: ${ct.hex};`)
+    .join("\n");
+
+  const elementRules = buildElementOverrideRules(elementOverrides);
+
   return `
 /* CHROMA INTELLIGENCE — Non-Destructive Isolated Recoloring Layer */
 :root {
@@ -166,6 +245,7 @@ export function buildRecolorOverrideCss(
   --chroma-cta-text: ${tokens.ctaText.hex};
   --chroma-focus: ${tokens.focusRing.hex};
 ${varOverrides.join("\n")}
+${customVarLines}
 }
 
 html, body {
@@ -239,6 +319,9 @@ input, select, textarea {
   color: ${tokens.accent.hex} !important;
   border-color: ${tokens.border.hex} !important;
 }
+
+/* Per-element studio overrides (highest specificity layer) */
+${elementRules}
 `;
 }
 

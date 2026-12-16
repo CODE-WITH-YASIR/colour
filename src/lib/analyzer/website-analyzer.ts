@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import * as cheerio from "cheerio";
 import { chromium, type Browser, type Page } from "playwright";
+import { buildDiscoveredElementTree } from "./element-tree";
 import { extractDominantColorsFromPng } from "./screenshot-colors";
 import { DEMO_FIXTURES } from "./fixtures";
 import { getDeltaE2000 } from "@/lib/color/metrics";
@@ -344,15 +345,39 @@ async function analyzeWithPlaywright(
         }
       }
 
-      // Extract CSS custom properties from :root & accessible stylesheets
+      const svgColors: Array<{ hex: string; kind: "fill" | "stroke"; count: number }> = [];
+      const svgCountMap = new Map<string, number>();
+      Array.from(document.querySelectorAll("svg, svg path, svg circle, svg rect")).slice(0, 120).forEach((svgEl) => {
+        const st = window.getComputedStyle(svgEl);
+        if (st.fill && st.fill !== "none" && !st.fill.startsWith("url")) {
+          const key = `fill|${st.fill}`;
+          svgCountMap.set(key, (svgCountMap.get(key) ?? 0) + 1);
+        }
+        if (st.stroke && st.stroke !== "none" && !st.stroke.startsWith("url")) {
+          const key = `stroke|${st.stroke}`;
+          svgCountMap.set(key, (svgCountMap.get(key) ?? 0) + 1);
+        }
+      });
+      svgCountMap.forEach((count, key) => {
+        const [kind, rawColor] = key.split("|");
+        svgColors.push({ hex: rawColor, kind: kind as "fill" | "stroke", count });
+      });
+
+      // Extract CSS custom properties & media breakpoints from accessible stylesheets
       const cssVariables: Record<string, string> = {};
+      const breakpoints = new Set<string>();
       const rootStyles = window.getComputedStyle(document.documentElement);
       for (let i = 0; i < document.styleSheets.length; i++) {
         try {
           const sheet = document.styleSheets[i];
           const rules = sheet.cssRules;
           for (let j = 0; j < rules.length; j++) {
-            const rule = rules[j] as CSSStyleRule;
+            const rawRule = rules[j];
+            if (rawRule.type === CSSRule.MEDIA_RULE && "conditionText" in rawRule) {
+              const cond = String((rawRule as unknown as { conditionText: string }).conditionText);
+              if (breakpoints.size < 8) breakpoints.add(cond);
+            }
+            const rule = rawRule as CSSStyleRule;
             if (rule.selectorText === ":root" || rule.selectorText === "html") {
               for (let k = 0; k < rule.style.length; k++) {
                 const prop = rule.style[k];
@@ -415,6 +440,8 @@ async function analyzeWithPlaywright(
         borders,
         shadowsCount,
         cssVariables,
+        svgColors,
+        breakpoints: Array.from(breakpoints),
         fonts,
         stylesheetsCount: document.styleSheets.length,
         logoUrl,
@@ -461,6 +488,35 @@ async function analyzeWithPlaywright(
     const dominantTheme: "light" | "dark" | "mixed" =
       bgLightness < 0.32 ? "dark" : bgLightness > 0.72 ? "light" : "mixed";
 
+    const normalizedSvgColors: Array<{ hex: string; kind: "fill" | "stroke"; count: number }> = [];
+    for (const s of domData.svgColors) {
+      try {
+        if (parseCssColor(s.hex)) {
+          normalizedSvgColors.push({
+            hex: toColorCoordinates(s.hex).hex,
+            kind: s.kind,
+            count: s.count,
+          });
+        }
+      } catch {
+        // ignore unparseable svg colors
+      }
+    }
+
+    const uiDesignColors = extractedColors.filter(
+      (c) => c.inferredRole !== "image-tone" && c.inferredRole !== "logo-brand"
+    );
+    const uiHexSet = new Set(uiDesignColors.map((c) => c.hex));
+    const imageDominantColors = screenshotColors.filter((sc) => !uiHexSet.has(sc.hex));
+    const logoColors = extractedColors.filter((c) => c.sources.includes("logo"));
+
+    const repeatedPatterns: string[] = [];
+    if (domData.hasHeader && domData.hasNav) repeatedPatterns.push("Global Header + Navigation Bar");
+    if (domData.cardCount >= 2) repeatedPatterns.push(`Repeated Card Pattern (${domData.cardCount} instances)`);
+    if (domData.buttonCount >= 2) repeatedPatterns.push(`CTA Button System (${domData.buttonCount} actions)`);
+    if (domData.formCount >= 1) repeatedPatterns.push(`Interactive Form Controls (${domData.formCount} forms)`);
+    if (domData.svgCount >= 3) repeatedPatterns.push(`Vector Iconography / SVG Graphics (${domData.svgCount})`);
+
     const extraction: ExtractedWebsiteEvidence = {
       url: normalizedUrl,
       finalUrl,
@@ -504,6 +560,9 @@ async function analyzeWithPlaywright(
         accentHexes,
         extractedColors,
         screenshotColors,
+        uiDesignColors,
+        imageDominantColors,
+        logoColors,
         gradients: domData.gradients,
         borders: domData.borders,
         shadowsCount: domData.shadowsCount,
@@ -514,7 +573,13 @@ async function analyzeWithPlaywright(
         desktopScreenshotDataUrl,
         mobileScreenshotDataUrl,
       },
+      technical: {
+        svgColors: normalizedSvgColors.slice(0, 12),
+        repeatedPatterns,
+        breakpoints: domData.breakpoints,
+      },
     };
+    extraction.elementTree = buildDiscoveredElementTree(rawHtml, extraction);
 
     return { extraction, rawHtml };
   } finally {
@@ -620,6 +685,7 @@ async function analyzeWithHttpFallback(
         stylesheetsCount: $("link[rel='stylesheet']").length,
       },
     };
+    extraction.elementTree = buildDiscoveredElementTree(rawHtml, extraction);
 
     return { extraction, rawHtml };
   } finally {
@@ -636,11 +702,28 @@ export async function extractWebsiteEvidence(
 ): Promise<{ extraction: ExtractedWebsiteEvidence; rawHtml: string }> {
   const demo = DEMO_FIXTURES.find((f) => f.url === rawUrl.trim() || f.id === rawUrl.trim());
   if (demo) {
-    return {
-      extraction: {
-        ...demo.extraction,
-        analyzedAt: new Date().toISOString(),
+    const demoExtraction: ExtractedWebsiteEvidence = {
+      ...demo.extraction,
+      analyzedAt: new Date().toISOString(),
+      visual: {
+        ...demo.extraction.visual,
+        uiDesignColors: demo.extraction.visual.extractedColors,
+        imageDominantColors: [],
+        logoColors: [],
       },
+      technical: {
+        svgColors: [],
+        repeatedPatterns: [
+          "Global Header + Navigation Bar",
+          `Repeated Card Pattern (${demo.extraction.structure.cardCount} instances)`,
+          `CTA Button System (${demo.extraction.structure.buttonCount} actions)`,
+        ],
+        breakpoints: ["(min-width: 768px)", "(min-width: 1024px)"],
+      },
+    };
+    demoExtraction.elementTree = buildDiscoveredElementTree(demo.rawHtml, demoExtraction);
+    return {
+      extraction: demoExtraction,
       rawHtml: demo.rawHtml,
     };
   }

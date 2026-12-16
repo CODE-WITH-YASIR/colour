@@ -1,5 +1,7 @@
 import { formatHslCss, formatOklchCss, formatRgbCss } from "@/lib/color/spaces";
 import type {
+  CustomTokenEntry,
+  ElementOverride,
   RecommendedPalette,
   SemanticRoleKey,
   SemanticTokenSet,
@@ -38,19 +40,61 @@ function renderTokenBlock(tokens: SemanticTokenSet, useOklch = false): string {
     .join("\n");
 }
 
-export function exportCssVariables(palette: RecommendedPalette, useOklch = false): string {
+function renderCustomTokenCss(customTokens: CustomTokenEntry[]): string {
+  if (customTokens.length === 0) return "";
+  return (
+    "\n  /* Custom Studio Tokens */\n" +
+    customTokens
+      .map((ct) => `  --${ct.name.replace(/^--/, "")}: ${ct.hex};`)
+      .join("\n")
+  );
+}
+
+export function exportCssVariables(
+  palette: RecommendedPalette,
+  useOklch = false,
+  mode: "both" | "light" | "dark" = "both",
+  customTokens: CustomTokenEntry[] = []
+): string {
   const scaleLines = Object.entries(palette.scales)
     .flatMap(([group, scale]) =>
       Object.entries(scale).map(([step, hex]) => `  --scale-${group}-${step}: ${hex};`)
     )
     .join("\n");
 
+  const lightTokens =
+    palette.themePolarity === "light" ? palette.tokens : palette.counterpartTokens;
+  const darkTokens =
+    palette.themePolarity === "dark" ? palette.tokens : palette.counterpartTokens;
+
+  if (mode === "light") {
+    return `/* CHROMA INTELLIGENCE — ${palette.name} (Light Theme) */
+:root {
+${renderTokenBlock(lightTokens, useOklch)}${renderCustomTokenCss(customTokens)}
+
+  /* Perceptual OKLCH Tonal Scales */
+${scaleLines}
+}
+`;
+  }
+
+  if (mode === "dark") {
+    return `/* CHROMA INTELLIGENCE — ${palette.name} (Dark Theme) */
+[data-theme="dark"] {
+${renderTokenBlock(darkTokens, useOklch)}${renderCustomTokenCss(customTokens)}
+
+  /* Perceptual OKLCH Tonal Scales */
+${scaleLines}
+}
+`;
+  }
+
   const darkSelector =
     palette.themePolarity === "light" ? '[data-theme="dark"]' : '[data-theme="light"]';
 
   return `/* CHROMA INTELLIGENCE — ${palette.name} (${palette.harmony}) */
 :root {
-${renderTokenBlock(palette.tokens, useOklch)}
+${renderTokenBlock(palette.tokens, useOklch)}${renderCustomTokenCss(customTokens)}
 
   /* Perceptual OKLCH Tonal Scales */
 ${scaleLines}
@@ -62,8 +106,15 @@ ${renderTokenBlock(palette.counterpartTokens, useOklch)}
 `;
 }
 
-export function exportTailwindConfig(palette: RecommendedPalette): string {
+export function exportTailwindConfig(
+  palette: RecommendedPalette,
+  customTokens: CustomTokenEntry[] = []
+): string {
   const { tokens, scales } = palette;
+  const customMap = Object.fromEntries(
+    customTokens.map((ct) => [ct.name.replace(/^--/, ""), ct.hex])
+  );
+
   const configObj = {
     theme: {
       extend: {
@@ -103,6 +154,7 @@ export function exportTailwindConfig(palette: RecommendedPalette): string {
             warning: tokens.warning.hex,
             error: tokens.error.hex,
           },
+          ...(customTokens.length > 0 ? { custom: customMap } : {}),
         },
       },
     },
@@ -117,7 +169,11 @@ export default config;
 `;
 }
 
-export function exportDesignTokensJson(palette: RecommendedPalette): string {
+export function exportDesignTokensJson(
+  palette: RecommendedPalette,
+  customTokens: CustomTokenEntry[] = [],
+  elementOverrides: Record<string, ElementOverride> = {}
+): string {
   const formatSet = (tokens: SemanticTokenSet) =>
     Object.fromEntries(
       (Object.keys(tokens) as SemanticRoleKey[]).map((role) => {
@@ -148,19 +204,59 @@ export function exportDesignTokensJson(palette: RecommendedPalette): string {
       },
       [palette.themePolarity]: formatSet(palette.tokens),
       [palette.themePolarity === "light" ? "dark" : "light"]: formatSet(palette.counterpartTokens),
+      customTokens: customTokens.map((ct) => ({
+        name: ct.name,
+        group: ct.group,
+        $type: "color",
+        $value: ct.hex,
+      })),
+      elementOverrides,
       scales: palette.scales,
+      extendedTokens: palette.extendedTokens,
     },
     null,
     2
   );
 }
 
-export function exportScssVariables(palette: RecommendedPalette): string {
+export function exportCompleteJsonPalette(
+  palette: RecommendedPalette,
+  customTokens: CustomTokenEntry[] = [],
+  elementOverrides: Record<string, ElementOverride> = {}
+): string {
+  return JSON.stringify(
+    {
+      name: palette.name,
+      direction: palette.direction,
+      harmony: palette.harmony,
+      themePolarity: palette.themePolarity,
+      tokens: palette.tokens,
+      counterpartTokens: palette.counterpartTokens,
+      customTokens,
+      elementOverrides,
+      scales: palette.scales,
+      extendedTokens: palette.extendedTokens,
+      accessibility: palette.accessibility,
+      scores: palette.scores,
+    },
+    null,
+    2
+  );
+}
+
+export function exportScssVariables(
+  palette: RecommendedPalette,
+  customTokens: CustomTokenEntry[] = []
+): string {
   const vars = (Object.keys(CSS_NAME_MAP) as SemanticRoleKey[])
     .map((role) => {
       const scssName = CSS_NAME_MAP[role].replace(/^--/, "$");
       return `${scssName}: ${palette.tokens[role].hex};`;
     })
+    .join("\n");
+
+  const customVars = customTokens
+    .map((ct) => `$${ct.name.replace(/^--/, "")}: ${ct.hex};`)
     .join("\n");
 
   const mapEntries = (Object.keys(CSS_NAME_MAP) as SemanticRoleKey[])
@@ -169,11 +265,34 @@ export function exportScssVariables(palette: RecommendedPalette): string {
 
   return `// CHROMA INTELLIGENCE — ${palette.name}
 ${vars}
+${customVars ? `\n// Custom Tokens\n${customVars}` : ""}
 
 $chroma-tokens: (
 ${mapEntries}
 );
 `;
+}
+
+export function exportHexList(
+  palette: RecommendedPalette,
+  customTokens: CustomTokenEntry[] = []
+): string {
+  const semanticLines = (Object.keys(palette.tokens) as SemanticRoleKey[]).map(
+    (role) => `${role}: ${palette.tokens[role].hex}`
+  );
+  const customLines = customTokens.map((ct) => `${ct.name}: ${ct.hex}`);
+  return [...semanticLines, ...customLines].join("\n");
+}
+
+export function exportRgbList(
+  palette: RecommendedPalette,
+  customTokens: CustomTokenEntry[] = []
+): string {
+  const semanticLines = (Object.keys(palette.tokens) as SemanticRoleKey[]).map(
+    (role) => `${role}: ${formatRgbCss(palette.tokens[role].rgb)}`
+  );
+  const customLines = customTokens.map((ct) => `${ct.name}: ${ct.hex}`);
+  return [...semanticLines, ...customLines].join("\n");
 }
 
 export async function downloadPalettePdfReport(
