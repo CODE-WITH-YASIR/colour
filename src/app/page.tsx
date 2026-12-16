@@ -2,42 +2,13 @@
 
 import React, { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import {
-  ArrowRight,
-  FileCode2,
-  FolderGit2,
-  Globe,
-  Layers,
-  ShieldCheck,
-  Sparkles,
-  Upload,
-  X,
-} from "lucide-react";
+import { ArrowRight, Globe, Layers, ShieldCheck, Sparkles } from "lucide-react";
 import { AnalysisProgressCard } from "@/components/AnalysisProgressCard";
 import { AnalysisWorkspace } from "@/components/AnalysisWorkspace";
 import { Navbar } from "@/components/Navbar";
+import { UniversalInputBox } from "@/components/UniversalInputBox";
+import { detectFileInputKind, detectUrlInputKind } from "@/lib/universal/input-detector";
 import type { AnalysisProgressEvent, WebsiteAnalysisResult, WorkspaceProject } from "@/types/chroma";
-
-const REFERENCE_SPECIMENS = [
-  {
-    id: "saas-telemetry",
-    label: "Kestrel Cloud",
-    category: "B2B SaaS / Observability",
-    url: "https://demo-kestrel.chroma.internal",
-  },
-  {
-    id: "luxury-atelier",
-    label: "Maison Solenne",
-    category: "Luxury Watchmaking",
-    url: "https://demo-solenne.chroma.internal",
-  },
-  {
-    id: "healthcare-portal",
-    label: "Verdant Care",
-    category: "Clinical Telehealth",
-    url: "https://demo-verdantcare.chroma.internal",
-  },
-];
 
 function HomeContent() {
   const searchParams = useSearchParams();
@@ -45,7 +16,6 @@ function HomeContent() {
   const requestedProjectId = searchParams.get("projectId");
 
   const [urlInput, setUrlInput] = useState("");
-  const [githubInput, setGithubInput] = useState("");
   const [uploadedFiles, setUploadedFiles] = useState<File[]>([]);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [progressEvents, setProgressEvents] = useState<AnalysisProgressEvent[]>([]);
@@ -81,7 +51,7 @@ function HomeContent() {
             if (pData.project && active) {
               setLoadedProject(pData.project);
               setAnalysis(pData.project.analysis);
-              setUrlInput(pData.project.url);
+              setUrlInput(pData.project.url.startsWith("upload://") ? "" : pData.project.url);
               return;
             }
           }
@@ -93,7 +63,7 @@ function HomeContent() {
         if (found && active) {
           setLoadedProject(null);
           setAnalysis(found);
-          setUrlInput(found.url);
+          setUrlInput(found.url.startsWith("upload://") ? "" : found.url);
         }
       } catch {
         // Ignore
@@ -104,18 +74,21 @@ function HomeContent() {
     };
   }, [requestedId, requestedProjectId]);
 
-  const startUniversalAnalysis = async (opts?: {
-    overrideWebsiteUrl?: string;
-    overrideGithubUrl?: string;
-    overrideFiles?: File[];
-  }) => {
-    const websiteUrl = (opts?.overrideWebsiteUrl ?? urlInput).trim();
-    const githubUrl = (opts?.overrideGithubUrl ?? githubInput).trim();
-    const files = opts?.overrideFiles ?? uploadedFiles;
+  const startUniversalAnalysis = async () => {
+    const trimmedUrl = urlInput.trim();
+    const urlDet = detectUrlInputKind(trimmedUrl);
+    const supportedFiles = uploadedFiles.filter(
+      (f) => detectFileInputKind(f.name, f.size).supported
+    );
 
-    if (!websiteUrl && !githubUrl && files.length === 0) {
+    if (trimmedUrl && !urlDet.valid) {
+      setErrorMsg(urlDet.reason ?? "Enter a valid website or GitHub repository URL.");
+      return;
+    }
+
+    if (!trimmedUrl && supportedFiles.length === 0) {
       setErrorMsg(
-        "Provide a Website URL, a public GitHub repository URL, or upload images, PDFs, ZIP repos, or code files."
+        "Provide a valid website URL, public GitHub repository URL, or at least one supported file."
       );
       return;
     }
@@ -125,16 +98,16 @@ function HomeContent() {
     setLoadedProject(null);
     setProgressEvents([]);
     setIsAnalyzing(true);
-    if (opts?.overrideWebsiteUrl !== undefined) setUrlInput(opts.overrideWebsiteUrl);
 
     try {
       let response: Response;
-      if (files.length > 0) {
+      if (uploadedFiles.length > 0) {
         const fd = new FormData();
-        if (websiteUrl) fd.append("websiteUrl", websiteUrl);
-        if (githubUrl) fd.append("githubUrl", githubUrl);
+        if (urlDet.valid && urlDet.normalizedUrl) {
+          fd.append("url", urlDet.normalizedUrl);
+        }
         fd.append("stream", "true");
-        for (const f of files) {
+        for (const f of uploadedFiles) {
           fd.append("files", f);
         }
         response = await fetch("/api/analyze", {
@@ -150,8 +123,7 @@ function HomeContent() {
             Accept: "text/event-stream",
           },
           body: JSON.stringify({
-            url: websiteUrl || undefined,
-            githubUrl: githubUrl || undefined,
+            url: urlDet.normalizedUrl,
             stream: true,
           }),
         });
@@ -205,15 +177,23 @@ function HomeContent() {
     }
   };
 
-  const handleFileChange = (fileList: FileList | null) => {
-    if (!fileList) return;
-    const incoming = Array.from(fileList);
+  const handleAddFiles = (incoming: File[]) => {
     setUploadedFiles((prev) => [...prev, ...incoming].slice(0, 12));
+    setErrorMsg(null);
   };
 
-  const removeFile = (index: number) => {
+  const handleRemoveFile = (index: number) => {
     setUploadedFiles((prev) => prev.filter((_, i) => i !== index));
   };
+
+  const handleClearAll = () => {
+    setUrlInput("");
+    setUploadedFiles([]);
+    setErrorMsg(null);
+  };
+
+  const progressTargetLabel =
+    urlInput.trim() || uploadedFiles.map((f) => f.name).join(", ") || "project inputs";
 
   return (
     <div className="min-h-screen">
@@ -223,7 +203,7 @@ function HomeContent() {
         {!analysis && !isAnalyzing ? (
           <div className="space-y-10">
             <section className="chroma-card chroma-grid-bg relative overflow-hidden p-6 sm:p-12">
-              <div className="mx-auto max-w-4xl">
+              <div className="mx-auto max-w-3xl">
                 <div className="flex flex-wrap items-center justify-center gap-2">
                   <span
                     className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-mono text-[11px] font-medium uppercase tracking-wider"
@@ -260,151 +240,20 @@ function HomeContent() {
                   distinct OKLCH systems, lets you edit live, and exports an implementation-ready AI Master Prompt.
                 </p>
 
-                {/* Unified Multi-Input Form */}
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    void startUniversalAnalysis();
+                <UniversalInputBox
+                  urlValue={urlInput}
+                  files={uploadedFiles}
+                  isAnalyzing={isAnalyzing}
+                  errorMsg={errorMsg}
+                  onUrlChange={(val) => {
+                    setUrlInput(val);
+                    if (errorMsg) setErrorMsg(null);
                   }}
-                  className="chroma-card mt-8 space-y-4 p-5"
-                  style={{ backgroundColor: "var(--chroma-surface)" }}
-                >
-                  <div className="grid gap-3 md:grid-cols-2">
-                    <div className="relative">
-                      <Globe
-                        className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2"
-                        style={{ color: "var(--chroma-ink-muted)" }}
-                      />
-                      <input
-                        type="text"
-                        value={urlInput}
-                        onChange={(e) => setUrlInput(e.target.value)}
-                        placeholder="Website URL (e.g. https://stripe.com)"
-                        aria-label="Website URL to analyze"
-                        className="h-11 w-full rounded-xl border pl-10 pr-3 text-xs outline-none"
-                        style={{
-                          backgroundColor: "var(--chroma-surface-subtle)",
-                          borderColor: "var(--chroma-border-strong)",
-                        }}
-                      />
-                    </div>
-
-                    <div className="relative">
-                      <FolderGit2
-                        className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2"
-                        style={{ color: "var(--chroma-ink-muted)" }}
-                      />
-                      <input
-                        type="text"
-                        value={githubInput}
-                        onChange={(e) => setGithubInput(e.target.value)}
-                        placeholder="Public GitHub Repo (https://github.com/owner/repo)"
-                        aria-label="Public GitHub repository URL"
-                        className="h-11 w-full rounded-xl border pl-10 pr-3 text-xs outline-none"
-                        style={{
-                          backgroundColor: "var(--chroma-surface-subtle)",
-                          borderColor: "var(--chroma-border-strong)",
-                        }}
-                      />
-                    </div>
-                  </div>
-
-                  {/* Universal Dropzone */}
-                  <div
-                    onDragOver={(e) => e.preventDefault()}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      handleFileChange(e.dataTransfer.files);
-                    }}
-                    className="flex flex-col items-center justify-between gap-3 rounded-xl border border-dashed p-4 sm:flex-row"
-                    style={{
-                      borderColor: "var(--chroma-border-strong)",
-                      backgroundColor: "var(--chroma-surface-subtle)",
-                    }}
-                  >
-                    <div className="flex items-center gap-3 text-xs">
-                      <Upload className="h-4 w-4 shrink-0" style={{ color: "var(--chroma-accent)" }} />
-                      <div>
-                        <p className="font-medium">
-                          Drop files or ZIP repository to analyze (or combine with URL above)
-                        </p>
-                        <p className="text-[11px]" style={{ color: "var(--chroma-ink-muted)" }}>
-                          Supports PNG, JPG, JPEG, WEBP, SVG, PDF, ZIP, HTML, CSS, SCSS, JSON, TS, TSX, JS, JSX, MD, TXT
-                        </p>
-                      </div>
-                    </div>
-
-                    <label
-                      className="cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-medium"
-                      style={{
-                        backgroundColor: "var(--chroma-surface)",
-                        borderColor: "var(--chroma-border-strong)",
-                      }}
-                    >
-                      Browse Files
-                      <input
-                        type="file"
-                        multiple
-                        accept=".png,.jpg,.jpeg,.webp,.svg,.pdf,.txt,.md,.html,.htm,.css,.scss,.json,.ts,.tsx,.js,.jsx,.zip"
-                        onChange={(e) => handleFileChange(e.target.files)}
-                        className="hidden"
-                      />
-                    </label>
-                  </div>
-
-                  {uploadedFiles.length > 0 && (
-                    <div className="flex flex-wrap gap-2">
-                      {uploadedFiles.map((f, idx) => (
-                        <span
-                          key={`${f.name}-${idx}`}
-                          className="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs"
-                          style={{ borderColor: "var(--chroma-border-strong)" }}
-                        >
-                          <FileCode2 className="h-3.5 w-3.5" style={{ color: "var(--chroma-accent)" }} />
-                          <span>{f.name}</span>
-                          <span className="font-mono text-[10px]" style={{ color: "var(--chroma-ink-muted)" }}>
-                            {Math.round(f.size / 1024)}KB
-                          </span>
-                          <button type="button" onClick={() => removeFile(idx)} aria-label={`Remove ${f.name}`}>
-                            <X className="h-3 w-3" />
-                          </button>
-                        </span>
-                      ))}
-                    </div>
-                  )}
-
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                    <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                      <span style={{ color: "var(--chroma-ink-muted)" }}>Quick specimen:</span>
-                      {REFERENCE_SPECIMENS.map((spec) => (
-                        <button
-                          key={spec.id}
-                          type="button"
-                          onClick={() => void startUniversalAnalysis({ overrideWebsiteUrl: spec.url, overrideGithubUrl: "", overrideFiles: [] })}
-                          className="rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors hover:opacity-80"
-                          style={{ borderColor: "var(--chroma-border)" }}
-                        >
-                          {spec.label}
-                        </button>
-                      ))}
-                    </div>
-
-                    <button
-                      type="submit"
-                      className="inline-flex h-11 items-center justify-center gap-2 rounded-xl px-6 text-sm font-semibold text-white transition-opacity hover:opacity-95"
-                      style={{ backgroundColor: "var(--chroma-accent)" }}
-                    >
-                      <span>Analyze & Engineer 5 Systems</span>
-                      <ArrowRight className="h-4 w-4" />
-                    </button>
-                  </div>
-                </form>
-
-                {errorMsg && (
-                  <p className="mt-3 text-center text-xs font-medium" style={{ color: "var(--chroma-danger)" }}>
-                    {errorMsg}
-                  </p>
-                )}
+                  onAddFiles={handleAddFiles}
+                  onRemoveFile={handleRemoveFile}
+                  onClearAll={handleClearAll}
+                  onSubmit={() => void startUniversalAnalysis()}
+                />
               </div>
             </section>
 
@@ -454,7 +303,7 @@ function HomeContent() {
                   type="text"
                   value={urlInput}
                   onChange={(e) => setUrlInput(e.target.value)}
-                  placeholder="Enter another public URL..."
+                  placeholder="Paste any website URL or public GitHub repository URL..."
                   className="h-9 w-full rounded-lg border pl-9 pr-3 text-xs outline-none"
                   style={{
                     backgroundColor: "var(--chroma-surface-subtle)",
@@ -468,7 +317,7 @@ function HomeContent() {
                 className="inline-flex h-9 items-center gap-1.5 rounded-lg px-4 text-xs font-semibold text-white disabled:opacity-60"
                 style={{ backgroundColor: "var(--chroma-accent)" }}
               >
-                <span>{isAnalyzing ? "Analyzing..." : "Re-Analyze"}</span>
+                <span>{isAnalyzing ? "Analyzing..." : "Analyze"}</span>
                 <ArrowRight className="h-3.5 w-3.5" />
               </button>
               {analysis && (
@@ -477,6 +326,7 @@ function HomeContent() {
                   onClick={() => {
                     setAnalysis(null);
                     setLoadedProject(null);
+                    setUploadedFiles([]);
                     setErrorMsg(null);
                     if (typeof window !== "undefined") {
                       window.history.replaceState(null, "", "/");
@@ -499,7 +349,7 @@ function HomeContent() {
             {isAnalyzing && (
               <AnalysisProgressCard
                 events={progressEvents}
-                targetUrl={urlInput || githubInput || uploadedFiles.map((f) => f.name).join(", ")}
+                targetUrl={progressTargetLabel}
               />
             )}
 
