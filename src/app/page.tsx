@@ -1,12 +1,11 @@
 "use client";
 
-import { useEffect, Suspense, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { ArrowRight, Globe, Layers, ShieldCheck, Sparkles } from "lucide-react";
+import { ArrowRight, Globe } from "lucide-react";
 import { AnalysisProgressCard } from "@/components/AnalysisProgressCard";
 import { AnalysisWorkspace } from "@/components/AnalysisWorkspace";
 import { Navbar } from "@/components/Navbar";
-import { UniversalInputBox } from "@/components/UniversalInputBox";
 import { detectFileInputKind, detectUrlInputKind } from "@/lib/universal/input-detector";
 import type { AnalysisProgressEvent, WebsiteAnalysisResult, WorkspaceProject } from "@/types/chroma";
 
@@ -16,12 +15,15 @@ function HomeContent() {
   const requestedProjectId = searchParams.get("projectId");
 
   const [urlInput, setUrlInput] = useState("");
-  const [uploadedFiles, setUploadedFiles] = useState<File[]>([]);
+  const [isDragging, setIsDragging] = useState(false);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [progressEvents, setProgressEvents] = useState<AnalysisProgressEvent[]>([]);
   const [analysis, setAnalysis] = useState<WebsiteAnalysisResult | null>(null);
   const [loadedProject, setLoadedProject] = useState<WorkspaceProject | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [activeTargetLabel, setActiveTargetLabel] = useState<string>("project inputs");
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!requestedId && !requestedProjectId) return;
@@ -58,12 +60,12 @@ function HomeContent() {
     };
   }, [requestedId, requestedProjectId]);
 
-  const startUniversalAnalysis = async () => {
-    const trimmedUrl = urlInput.trim();
+  const runAnalysisRequest = async (filesToAnalyze: File[], overrideUrl?: string) => {
+    const trimmedUrl = (overrideUrl ?? "").trim();
     const urlDet = detectUrlInputKind(trimmedUrl);
-    const supportedFiles = uploadedFiles.filter(
-      (f) => detectFileInputKind(f.name, f.size).supported
-    );
+    const detections = filesToAnalyze.map((f) => detectFileInputKind(f.name, f.size));
+    const supportedFiles = filesToAnalyze.filter((_, i) => detections[i].supported);
+    const firstUnsupported = detections.find((d) => !d.supported);
 
     if (trimmedUrl && !urlDet.valid) {
       setErrorMsg(urlDet.reason ?? "Enter a valid website or GitHub repository URL.");
@@ -71,9 +73,7 @@ function HomeContent() {
     }
 
     if (!trimmedUrl && supportedFiles.length === 0) {
-      setErrorMsg(
-        "Provide a valid website URL, public GitHub repository URL, or at least one supported file."
-      );
+      setErrorMsg(firstUnsupported?.reason ?? "No supported files provided.");
       return;
     }
 
@@ -81,17 +81,20 @@ function HomeContent() {
     setAnalysis(null);
     setLoadedProject(null);
     setProgressEvents([]);
+    setActiveTargetLabel(
+      trimmedUrl || filesToAnalyze.map((f) => f.name).join(", ") || "project inputs"
+    );
     setIsAnalyzing(true);
 
     try {
       let response: Response;
-      if (uploadedFiles.length > 0) {
+      if (filesToAnalyze.length > 0) {
         const fd = new FormData();
         if (urlDet.valid && urlDet.normalizedUrl) {
           fd.append("url", urlDet.normalizedUrl);
         }
         fd.append("stream", "true");
-        for (const f of uploadedFiles) {
+        for (const f of filesToAnalyze) {
           fd.append("files", f);
         }
         response = await fetch("/api/analyze", {
@@ -161,96 +164,75 @@ function HomeContent() {
     }
   };
 
-  const handleAddFiles = (incoming: File[]) => {
-    setUploadedFiles((prev) => [...prev, ...incoming].slice(0, 12));
-    setErrorMsg(null);
+  const handleFilesSelected = (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
+    const selected = Array.from(fileList).slice(0, 12);
+    void runAnalysisRequest(selected);
   };
-
-  const handleRemoveFile = (index: number) => {
-    setUploadedFiles((prev) => prev.filter((_, i) => i !== index));
-  };
-
-  const handleClearAll = () => {
-    setUrlInput("");
-    setUploadedFiles([]);
-    setErrorMsg(null);
-  };
-
-  const progressTargetLabel =
-    urlInput.trim() || uploadedFiles.map((f) => f.name).join(", ") || "project inputs";
 
   return (
     <div className="min-h-screen">
       <Navbar />
 
-      <main className="mx-auto max-w-[1380px] px-4 py-8 sm:px-6 sm:py-10">
+      <main className="mx-auto max-w-[1380px] px-4 py-8 sm:px-6">
         {!analysis && !isAnalyzing ? (
-          <div className="space-y-10">
-            <section className="chroma-card chroma-grid-bg relative overflow-hidden px-6 py-10 sm:px-10 sm:py-12">
-              <div className="mx-auto max-w-2xl">
-                <figure className="text-center">
-                  <blockquote className="text-2xl font-medium tracking-tight sm:text-4xl sm:leading-[1.2]">
-                    “Color is the place where our brain and the universe meet.”
-                  </blockquote>
-                  <figcaption
-                    className="mt-2.5 font-mono text-xs tracking-wide"
-                    style={{ color: "var(--chroma-ink-muted)" }}
-                  >
-                    — Paul Klee
-                  </figcaption>
-                </figure>
+          <div className="flex min-h-[calc(100vh-8rem)] flex-col items-center justify-center px-2">
+            <div className="flex w-full max-w-xl flex-col items-center space-y-8">
+              <blockquote className="text-center text-2xl font-medium tracking-tight sm:text-4xl sm:leading-[1.22]">
+                Color is the place where our brain and the universe meet
+              </blockquote>
 
-                <UniversalInputBox
-                  urlValue={urlInput}
-                  files={uploadedFiles}
-                  isAnalyzing={isAnalyzing}
-                  errorMsg={errorMsg}
-                  onUrlChange={(val) => {
-                    setUrlInput(val);
-                    if (errorMsg) setErrorMsg(null);
-                  }}
-                  onAddFiles={handleAddFiles}
-                  onRemoveFile={handleRemoveFile}
-                  onClearAll={handleClearAll}
-                  onSubmit={() => void startUniversalAnalysis()}
-                />
-              </div>
-            </section>
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setIsDragging(true);
+                }}
+                onDragLeave={() => setIsDragging(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setIsDragging(false);
+                  handleFilesSelected(e.dataTransfer.files);
+                }}
+                className="w-full max-w-sm cursor-pointer rounded-2xl border border-dashed px-6 py-7 text-center text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-blue-600/25"
+                style={{
+                  borderColor: isDragging ? "var(--chroma-accent)" : "var(--chroma-border-strong)",
+                  backgroundColor: isDragging
+                    ? "color-mix(in srgb, var(--chroma-accent-soft) 45%, var(--chroma-surface))"
+                    : "var(--chroma-surface)",
+                  color: "var(--chroma-ink-secondary)",
+                }}
+              >
+                Drop files
+              </button>
 
-            {/* Engineering Pillars */}
-            <section className="grid gap-5 md:grid-cols-3">
-              <div className="chroma-card p-6">
-                <Layers className="h-5 w-5" style={{ color: "var(--chroma-accent)" }} />
-                <h2 className="mt-3 text-base font-semibold">Universal Context Extraction</h2>
-                <p className="mt-1.5 text-xs leading-relaxed" style={{ color: "var(--chroma-ink-secondary)" }}>
-                  Inspects live websites, public GitHub repos, ZIP codebases, PDFs, SVGs, and raster images
-                  with explicit source manifests and zero untrusted code execution.
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                aria-label="Drop files"
+                accept=".png,.jpg,.jpeg,.webp,.svg,.pdf,.txt,.md,.html,.htm,.css,.scss,.json,.ts,.tsx,.js,.jsx,.zip"
+                onChange={(e) => {
+                  handleFilesSelected(e.target.files);
+                  e.target.value = "";
+                }}
+                className="hidden"
+              />
+
+              {errorMsg && (
+                <p className="text-center text-xs font-medium" style={{ color: "var(--chroma-danger)" }}>
+                  {errorMsg}
                 </p>
-              </div>
-              <div className="chroma-card p-6">
-                <Sparkles className="h-5 w-5" style={{ color: "var(--chroma-accent)" }} />
-                <h2 className="mt-3 text-base font-semibold">Dynamic Non-Fixed Top-5 Engine</h2>
-                <p className="mt-1.5 text-xs leading-relaxed" style={{ color: "var(--chroma-ink-secondary)" }}>
-                  Searches a broad OKLCH candidate space ranked by 15 project-adaptive criteria and
-                  ΔE diversity filtering—generating fresh project-specific directions every run.
-                </p>
-              </div>
-              <div className="chroma-card p-6">
-                <ShieldCheck className="h-5 w-5" style={{ color: "var(--chroma-accent)" }} />
-                <h2 className="mt-3 text-base font-semibold">Live Studio → Master AI Prompt</h2>
-                <p className="mt-1.5 text-xs leading-relaxed" style={{ color: "var(--chroma-ink-secondary)" }}>
-                  Edit individual elements on the canvas with full Undo/Redo, then click Import Design
-                  to generate a 22-section implementation prompt for your coding agent.
-                </p>
-              </div>
-            </section>
+              )}
+            </div>
           </div>
         ) : (
           <div className="space-y-6">
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                void startUniversalAnalysis();
+                void runAnalysisRequest([], urlInput);
               }}
               className="no-print chroma-card flex flex-wrap items-center gap-2.5 p-3"
             >
@@ -263,7 +245,7 @@ function HomeContent() {
                   type="text"
                   value={urlInput}
                   onChange={(e) => setUrlInput(e.target.value)}
-                  placeholder="Paste any URL or drop your files..."
+                  placeholder="Paste any URL..."
                   className="h-9 w-full rounded-lg border pl-9 pr-3 text-xs outline-none"
                   style={{
                     backgroundColor: "var(--chroma-surface-subtle)",
@@ -286,7 +268,6 @@ function HomeContent() {
                   onClick={() => {
                     setAnalysis(null);
                     setLoadedProject(null);
-                    setUploadedFiles([]);
                     setErrorMsg(null);
                     if (typeof window !== "undefined") {
                       window.history.replaceState(null, "", "/");
@@ -309,7 +290,7 @@ function HomeContent() {
             {isAnalyzing && (
               <AnalysisProgressCard
                 events={progressEvents}
-                targetUrl={progressTargetLabel}
+                targetUrl={activeTargetLabel}
               />
             )}
 
