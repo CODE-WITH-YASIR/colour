@@ -31,6 +31,33 @@ const DATA_DIR = process.env.VERCEL
   ? path.join(os.tmpdir(), "chroma-intelligence-data")
   : path.join(process.cwd(), "data");
 const STORE_PATH = path.join(DATA_DIR, "chroma-store.json");
+const ARTEFACTS_DIR = path.join(DATA_DIR, "artefacts");
+
+interface CaptureArtefactRecord {
+  sanitizedHtml: string;
+  desktopScreenshotDataUrl?: string;
+}
+
+async function saveCaptureArtefact(id: string, artefact: CaptureArtefactRecord): Promise<void> {
+  if (!artefact.sanitizedHtml && !artefact.desktopScreenshotDataUrl) return;
+  await fs.mkdir(ARTEFACTS_DIR, { recursive: true });
+  const safeId = id.replace(/[^a-zA-Z0-9_-]/g, "");
+  await fs.writeFile(
+    path.join(ARTEFACTS_DIR, `${safeId}.json`),
+    JSON.stringify(artefact),
+    "utf8"
+  );
+}
+
+async function readCaptureArtefact(id: string): Promise<CaptureArtefactRecord | null> {
+  try {
+    const safeId = id.replace(/[^a-zA-Z0-9_-]/g, "");
+    const raw = await fs.readFile(path.join(ARTEFACTS_DIR, `${safeId}.json`), "utf8");
+    return JSON.parse(raw) as CaptureArtefactRecord;
+  } catch {
+    return null;
+  }
+}
 
 const DEFAULT_STORE: ChromaStoreData = {
   analyses: [],
@@ -92,6 +119,13 @@ export async function saveAnalysisRecord(result: WebsiteAnalysisResult): Promise
 
 export async function upsertWorkspaceProject(project: WorkspaceProject): Promise<WorkspaceProject> {
   const store = await readStore();
+  // Persist large sanitized HTML & screenshot blobs in dedicated object-style artefact storage
+  // so main project state stays compact and fast on query/list operations.
+  await saveCaptureArtefact(project.id, {
+    sanitizedHtml: project.analysis.recolorPreview.sanitizedHtml,
+    desktopScreenshotDataUrl: project.analysis.extraction.visual.desktopScreenshotDataUrl,
+  });
+
   const compactProject: WorkspaceProject = {
     ...project,
     updatedAt: new Date().toISOString(),
@@ -116,7 +150,31 @@ export async function upsertWorkspaceProject(project: WorkspaceProject): Promise
 
 export async function getWorkspaceProject(id: string): Promise<WorkspaceProject | null> {
   const store = await readStore();
-  return store.projects.find((p) => p.id === id) ?? null;
+  const found = store.projects.find((p) => p.id === id) ?? null;
+  if (!found) return null;
+  const artefact = await readCaptureArtefact(found.id);
+  if (artefact && !found.analysis.recolorPreview.sanitizedHtml && artefact.sanitizedHtml) {
+    return {
+      ...found,
+      analysis: {
+        ...found.analysis,
+        recolorPreview: {
+          ...found.analysis.recolorPreview,
+          sanitizedHtml: artefact.sanitizedHtml,
+        },
+        extraction: {
+          ...found.analysis.extraction,
+          visual: {
+            ...found.analysis.extraction.visual,
+            desktopScreenshotDataUrl:
+              found.analysis.extraction.visual.desktopScreenshotDataUrl ??
+              artefact.desktopScreenshotDataUrl,
+          },
+        },
+      },
+    };
+  }
+  return found;
 }
 
 export async function deleteWorkspaceProject(id: string): Promise<WorkspaceProject[]> {

@@ -227,3 +227,152 @@ export async function validatePublicUrlWithDns(rawInput: string): Promise<SsrfVa
     };
   }
 }
+
+export interface SafeFetchOptions {
+  maxBytes?: number;
+  maxRedirects?: number;
+  timeoutMs?: number;
+  accept?: string;
+  userAgent?: string;
+  signal?: AbortSignal;
+  validateDnsFn?: (url: string) => Promise<SsrfValidationResult>;
+  fetchFn?: typeof fetch;
+}
+
+export interface SafeFetchResponse {
+  ok: boolean;
+  status: number;
+  finalUrl: string;
+  contentType: string;
+  text: string;
+  truncated: boolean;
+  bytesRead: number;
+  redirectHops: number;
+}
+
+/**
+ * Fetches a public URL with manual hop-by-hop redirect SSRF validation
+ * and strict streaming byte limits so oversized payloads are aborted mid-stream.
+ */
+export async function safeExternalFetch(
+  rawUrl: string,
+  options: SafeFetchOptions = {}
+): Promise<SafeFetchResponse> {
+  const maxBytes = options.maxBytes ?? 4 * 1024 * 1024;
+  const maxRedirects = options.maxRedirects ?? 5;
+  const timeoutMs = options.timeoutMs ?? 12_000;
+  const validateDns = options.validateDnsFn ?? validatePublicUrlWithDns;
+  const fetchImpl = options.fetchFn ?? fetch;
+
+  let currentUrl = rawUrl;
+  let hops = 0;
+
+  while (hops <= maxRedirects) {
+    const check = await validateDns(currentUrl);
+    if (!check.allowed || !check.normalizedUrl) {
+      throw new Error(check.reason ?? "Target URL blocked by SSRF security policy");
+    }
+    currentUrl = check.normalizedUrl;
+
+    const timeoutSignal = AbortSignal.timeout(timeoutMs);
+    const combinedSignal = options.signal
+      ? AbortSignal.any([options.signal, timeoutSignal])
+      : timeoutSignal;
+
+    const res = await fetchImpl(currentUrl, {
+      method: "GET",
+      redirect: "manual",
+      signal: combinedSignal,
+      headers: {
+        "User-Agent":
+          options.userAgent ??
+          "Mozilla/5.0 (compatible; ChromaIntelligence/1.0)",
+        Accept: options.accept ?? "text/html,application/xhtml+xml,text/css;q=0.9,*/*;q=0.5",
+      },
+    });
+
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers.get("location");
+      if (!location) {
+        throw new Error(`Redirect (${res.status}) missing Location header`);
+      }
+      if (hops === maxRedirects) {
+        throw new Error(`Exceeded maximum redirect hops (${maxRedirects})`);
+      }
+      const nextUrl = new URL(location, currentUrl).toString();
+      const nextSyntax = validatePublicUrlSyntax(nextUrl);
+      if (!nextSyntax.allowed) {
+        throw new Error(nextSyntax.reason ?? "Redirect destination rejected by SSRF policy");
+      }
+      currentUrl = nextUrl;
+      hops += 1;
+      continue;
+    }
+
+    const contentLengthHeader = res.headers.get("content-length");
+    if (contentLengthHeader && Number(contentLengthHeader) > maxBytes * 2) {
+      await res.body?.cancel().catch(() => undefined);
+      throw new Error(`Response content-length (${contentLengthHeader} bytes) exceeds cap.`);
+    }
+
+    // Read stream incrementally respecting strict maxBytes ceiling
+    const chunks: Uint8Array[] = [];
+    let bytesRead = 0;
+    let truncated = false;
+
+    if (res.body) {
+      const reader = res.body.getReader();
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (!value) continue;
+          const remaining = maxBytes - bytesRead;
+          if (remaining <= 0) {
+            truncated = true;
+            await reader.cancel().catch(() => undefined);
+            break;
+          }
+          if (value.byteLength > remaining) {
+            chunks.push(value.subarray(0, remaining));
+            bytesRead += remaining;
+            truncated = true;
+            await reader.cancel().catch(() => undefined);
+            break;
+          }
+          chunks.push(value);
+          bytesRead += value.byteLength;
+        }
+      } finally {
+        reader.releaseLock();
+      }
+    } else {
+      const buf = new Uint8Array(await res.arrayBuffer());
+      const slice = buf.byteLength > maxBytes ? buf.subarray(0, maxBytes) : buf;
+      truncated = buf.byteLength > maxBytes;
+      chunks.push(slice);
+      bytesRead = slice.byteLength;
+    }
+
+    const merged = new Uint8Array(bytesRead);
+    let offset = 0;
+    for (const chunk of chunks) {
+      merged.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    const text = new TextDecoder("utf-8", { fatal: false }).decode(merged);
+
+    return {
+      ok: res.ok,
+      status: res.status,
+      finalUrl: currentUrl,
+      contentType: res.headers.get("content-type") ?? "",
+      text,
+      truncated,
+      bytesRead,
+      redirectHops: hops,
+    };
+  }
+
+  throw new Error("Redirect resolution terminated unexpectedly");
+}

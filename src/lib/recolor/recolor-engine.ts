@@ -1,5 +1,10 @@
 import * as cheerio from "cheerio";
 import { toColorCoordinates } from "@/lib/color/spaces";
+import {
+  hasUsableReconstructionEvidence,
+  inspectHtmlRenderability,
+  reconstructPartialWebsiteHtml,
+} from "./website-reconstructor";
 import type {
   CustomTokenEntry,
   ElementOverride,
@@ -80,6 +85,15 @@ export function sanitizeHtmlForPreview(rawHtml: string, baseUrl: string): string
   // Neutralize form submissions and link navigation inside the preview sandbox
   $("a").attr("target", "_self");
   $("form").attr("action", "#");
+
+  // Ensure SSR/static markup isn't hidden by JS-gated opacity:0 or visibility:hidden preloaders
+  const baselineStyle =
+    '<style id="chroma-render-baseline">html, body { visibility: visible !important; opacity: 1 !important; min-height: 100vh !important; }</style>';
+  if ($("head").length > 0) {
+    $("head").append(baselineStyle);
+  } else {
+    $.root().prepend(`<head>${baselineStyle}</head>`);
+  }
 
   return $.html();
 }
@@ -347,54 +361,100 @@ ${elementRules}
 }
 
 /**
- * Generates the RecolorPreviewBundle including honest transformation fidelity assessment.
+ * Generates the RecolorPreviewBundle including renderability verification,
+ * evidence-based partial reconstruction, and honest fidelity reporting.
  */
 export function buildRecolorPreviewBundle(
   rawHtml: string,
   baseUrl: string,
   extraction: ExtractedWebsiteEvidence
 ): RecolorPreviewBundle {
-  if (!rawHtml || extraction.status === "blocked" || extraction.status === "auth_required") {
-    return {
-      available: false,
-      fidelity: "unavailable",
-      fidelityReason:
-        "Target site restricted automated DOM snapshot capture; showing CHROMA structured design preview instead.",
-      sanitizedHtml: "",
-      mappedTokenCount: 0,
-      totalExtractedColors: extraction.visual.extractedColors.length,
-      sourceColorMap: buildSourceColorMap(extraction),
-    };
-  }
-
-  const sanitizedHtml = sanitizeHtmlForPreview(rawHtml, baseUrl);
   const sourceColorMap = buildSourceColorMap(extraction);
   const cssVarCount = Object.keys(extraction.visual.cssVariables).length;
   const totalColors = extraction.visual.extractedColors.length;
+  const mappedTokenCount =
+    cssVarCount +
+    sourceColorMap.backgrounds.length +
+    sourceColorMap.texts.length +
+    sourceColorMap.primaries.length;
 
-  let fidelity: RecolorPreviewBundle["fidelity"] = "approximate";
-  let fidelityReason =
-    "Approximate structural recoloring: overrides semantic backgrounds, surfaces, typography, borders, and CTAs while keeping embedded photography untouched.";
+  const isHardBlocked = extraction.status === "blocked" || extraction.status === "auth_required";
+  const usableEvidence = hasUsableReconstructionEvidence(extraction);
 
-  if (cssVarCount >= 8) {
-    fidelity = "high";
-    fidelityReason = `High-fidelity token mapping: ${cssVarCount} native CSS custom properties mapped alongside semantic element rules. Embedded raster images remain unaltered.`;
-  } else if (extraction.captureMethod === "demo-fixture") {
-    fidelity = "exact";
-    fidelityReason =
-      "Exact semantic token mapping across CHROMA reference HTML architecture.";
+  if (!rawHtml && !usableEvidence) {
+    return {
+      available: false,
+      reconstructed: false,
+      usableElementCount: 0,
+      fidelity: "unavailable",
+      fidelityReason: isHardBlocked
+        ? extraction.statusMessage
+        : "Target site returned no renderable HTML or extractable structure.",
+      sanitizedHtml: "",
+      mappedTokenCount: 0,
+      totalExtractedColors: totalColors,
+      sourceColorMap,
+    };
+  }
+
+  const sanitizedHtml = rawHtml && !isHardBlocked ? sanitizeHtmlForPreview(rawHtml, baseUrl) : "";
+  const renderability = inspectHtmlRenderability(sanitizedHtml);
+
+  if (renderability.renderable) {
+    let fidelity: RecolorPreviewBundle["fidelity"] = "approximate";
+    let fidelityReason =
+      "Static HTML + CSS structural mapping: overrides semantic backgrounds, surfaces, typography, borders, and CTAs cleanly.";
+
+    if (extraction.captureMethod === "demo-fixture") {
+      fidelity = "exact";
+      fidelityReason = "Exact semantic token mapping across structured HTML architecture.";
+    } else if (extraction.captureMethod === "playwright-browser" && cssVarCount >= 8) {
+      fidelity = "high";
+      fidelityReason = `High-fidelity hydrated capture: ${cssVarCount} CSS custom properties mapped alongside semantic element rules.`;
+    } else if (extraction.captureMethod === "playwright-browser") {
+      fidelity = "high";
+      fidelityReason = `Live browser DOM capture (${renderability.structuralBlockCount} structural nodes) with semantic CSS overrides.`;
+    }
+
+    return {
+      available: true,
+      reconstructed: false,
+      usableElementCount: renderability.structuralBlockCount,
+      fidelity,
+      fidelityReason,
+      sanitizedHtml,
+      mappedTokenCount,
+      totalExtractedColors: totalColors,
+      sourceColorMap,
+    };
+  }
+
+  // Raw HTML was blank / CSR shell / blocked — fall back ONLY to authentic evidence-based reconstruction
+  if (usableEvidence && !isHardBlocked) {
+    const recon = reconstructPartialWebsiteHtml(extraction);
+    return {
+      available: true,
+      reconstructed: true,
+      usableElementCount: recon.reconstructedElementCount,
+      fidelity: "approximate",
+      fidelityReason: `Partial evidence reconstruction: ${renderability.reason} Rebuilt ${recon.reconstructedElementCount} verified components from extracted DOM metadata and stylesheets.`,
+      sanitizedHtml: recon.html,
+      mappedTokenCount,
+      totalExtractedColors: totalColors,
+      sourceColorMap,
+    };
   }
 
   return {
-    available: sanitizedHtml.length > 0,
-    fidelity,
-    fidelityReason,
-    sanitizedHtml,
-    mappedTokenCount:
-      cssVarCount +
-      sourceColorMap.backgrounds.length +
-      sourceColorMap.texts.length +
-      sourceColorMap.primaries.length,
+    available: false,
+    reconstructed: false,
+    usableElementCount: 0,
+    fidelity: "unavailable",
+    fidelityReason: isHardBlocked
+      ? extraction.statusMessage
+      : `${renderability.reason} Insufficient extracted evidence to reconstruct a faithful preview.`,
+    sanitizedHtml: "",
+    mappedTokenCount: 0,
     totalExtractedColors: totalColors,
     sourceColorMap,
   };

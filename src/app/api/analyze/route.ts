@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { captureJobManager } from "@/lib/capture/job-queue";
 import { runUniversalAnalysisPipeline } from "@/lib/orchestrator";
 import {
   detectFileInputKind,
@@ -14,6 +15,8 @@ const JsonAnalyzeSchema = z.object({
   githubUrl: z.string().max(1024).optional(),
   polarity: z.enum(["auto", "light", "dark"]).optional(),
   stream: z.boolean().optional(),
+  bypassCache: z.boolean().optional(),
+  idempotencyKey: z.string().max(120).optional(),
 });
 
 const MAX_TOTAL_UPLOAD_BYTES = 20 * 1024 * 1024; // 20 MB request cap
@@ -58,6 +61,8 @@ async function parseIncomingRequest(req: NextRequest): Promise<{
   universal: UniversalInputRequest;
   polarity?: "auto" | "light" | "dark";
   wantsStream: boolean;
+  bypassCache?: boolean;
+  idempotencyKey?: string;
 }> {
   const contentType = req.headers.get("content-type") ?? "";
 
@@ -131,10 +136,21 @@ async function parseIncomingRequest(req: NextRequest): Promise<{
     wantsStream:
       parsed.data.stream === true ||
       Boolean(req.headers.get("accept")?.includes("text/event-stream")),
+    bypassCache: parsed.data.bypassCache,
+    idempotencyKey: parsed.data.idempotencyKey,
   };
 }
 
 export async function POST(req: NextRequest) {
+  const clientKey = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local-client";
+  const rate = captureJobManager.checkRateLimit(clientKey);
+  if (!rate.allowed) {
+    return NextResponse.json(
+      { error: "Rate limit exceeded for capture requests. Please retry shortly." },
+      { status: 429, headers: { "Retry-After": String(rate.retryAfterSec ?? 15) } }
+    );
+  }
+
   let incoming: Awaited<ReturnType<typeof parseIncomingRequest>>;
   try {
     incoming = await parseIncomingRequest(req);
@@ -147,11 +163,15 @@ export async function POST(req: NextRequest) {
     try {
       const result = await runUniversalAnalysisPipeline(incoming.universal, {
         polarity: incoming.polarity,
+        clientKey,
+        idempotencyKey: incoming.idempotencyKey,
+        bypassCache: incoming.bypassCache,
       });
       return NextResponse.json(result);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Analysis failed";
-      return NextResponse.json({ error: message }, { status: 500 });
+      const status = /backpressure|capacity/i.test(message) ? 503 : 500;
+      return NextResponse.json({ error: message }, { status });
     }
   }
 
@@ -167,7 +187,12 @@ export async function POST(req: NextRequest) {
       try {
         const result = await runUniversalAnalysisPipeline(
           incoming.universal,
-          { polarity: incoming.polarity },
+          {
+            polarity: incoming.polarity,
+            clientKey,
+            idempotencyKey: incoming.idempotencyKey,
+            bypassCache: incoming.bypassCache,
+          },
           (progress) => {
             sendEvent("progress", progress);
           }

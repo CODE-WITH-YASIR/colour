@@ -1,5 +1,8 @@
 import { buildDiscoveredElementTree } from "@/lib/analyzer/element-tree";
-import { extractWebsiteEvidence } from "@/lib/analyzer/website-analyzer";
+import {
+  extractWebsiteEvidenceDetailed,
+  type WebsiteCaptureOutcome,
+} from "@/lib/analyzer/website-analyzer";
 import { parseUploadedFile, type ParsedFileArtifact } from "./file-parsers";
 import { analyzePublicGithubRepo, analyzeZipRepository } from "./repo-analyzer";
 import type {
@@ -19,6 +22,7 @@ export interface UniversalInputRequest {
   websiteUrl?: string;
   githubUrl?: string;
   files?: UniversalUploadedFile[];
+  signal?: AbortSignal;
 }
 
 function buildSynthesizedPreviewHtml(params: {
@@ -89,6 +93,7 @@ export async function processUniversalInputs(req: UniversalInputRequest): Promis
   rawHtml: string;
   manifest: AnalysisManifest;
   repositoryContext?: RepositoryContext;
+  websiteCaptureMeta?: WebsiteCaptureOutcome;
 }> {
   const manifest: AnalysisManifest = {
     sourcesAnalyzed: [],
@@ -99,6 +104,7 @@ export async function processUniversalInputs(req: UniversalInputRequest): Promis
   };
 
   let baseExtraction: ExtractedWebsiteEvidence | null = null;
+  let websiteCaptureMeta: WebsiteCaptureOutcome | undefined;
   let rawHtml = "";
   let repositoryContext: RepositoryContext | undefined;
 
@@ -111,13 +117,16 @@ export async function processUniversalInputs(req: UniversalInputRequest): Promis
 
   // 1. Website URL
   if (req.websiteUrl && req.websiteUrl.trim()) {
-    const siteRes = await extractWebsiteEvidence(req.websiteUrl.trim());
+    const siteRes = await extractWebsiteEvidenceDetailed(req.websiteUrl.trim(), {
+      signal: req.signal,
+    });
+    websiteCaptureMeta = siteRes;
     baseExtraction = siteRes.extraction;
     rawHtml = siteRes.rawHtml;
     manifest.sourcesAnalyzed.push({
       kind: "website",
       name: siteRes.extraction.hostname,
-      details: `${siteRes.extraction.captureMethod} (${siteRes.extraction.status})`,
+      details: `${siteRes.strategyUsed} (${siteRes.extraction.status})`,
     });
     if (siteRes.extraction.status !== "success") {
       manifest.limitations.push(siteRes.extraction.statusMessage);
@@ -227,7 +236,14 @@ export async function processUniversalInputs(req: UniversalInputRequest): Promis
     };
     baseExtraction.elementTree = buildDiscoveredElementTree(rawHtml, baseExtraction);
 
-    return { inputKind, extraction: baseExtraction, rawHtml, manifest, repositoryContext };
+    return {
+      inputKind,
+      extraction: baseExtraction,
+      rawHtml,
+      manifest,
+      repositoryContext,
+      websiteCaptureMeta,
+    };
   }
 
   // Build synthesized ExtractedWebsiteEvidence from non-URL inputs (Repo / Files)

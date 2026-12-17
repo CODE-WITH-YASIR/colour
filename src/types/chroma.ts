@@ -414,6 +414,10 @@ export interface ExtractedWebsiteEvidence {
     ogSiteName: string;
     headings: string[];
     ctaLabels: string[];
+    navLinks?: Array<{ label: string; href: string }>;
+    cardSnippets?: Array<{ title: string; body: string }>;
+    imageUrls?: string[];
+    footerText?: string;
     textExcerpt: string;
     language: string;
     conversionGoals?: string[];
@@ -493,6 +497,8 @@ export interface BrandIntelligence {
 
 export interface RecolorPreviewBundle {
   available: boolean;
+  reconstructed?: boolean;
+  usableElementCount?: number;
   fidelity: "exact" | "high" | "approximate" | "unavailable";
   fidelityReason: string;
   sanitizedHtml: string;
@@ -610,6 +616,51 @@ export interface RepositoryContext {
   filesLikelyToModify: string[];
 }
 
+export type CaptureLifecycleState =
+  | "QUEUED"
+  | "CAPTURING"
+  | "FULL_BROWSER_CAPTURE"
+  | "STATIC_HTTP_CAPTURE"
+  | "PARTIAL_RECONSTRUCTION"
+  | "READY"
+  | "FAILED"
+  | "CANCELLED";
+
+export type CaptureStrategy =
+  | "primary-browser-service"
+  | "secondary-browser-service"
+  | "local-playwright"
+  | "static-http"
+  | "partial-reconstruction"
+  | "none";
+
+export interface CaptureQualityDimensions {
+  browserRenderingCompleted: boolean;
+  domExtractionCompleted: boolean;
+  cssExtractionCompleted: boolean;
+  screenshotCaptured: boolean;
+  assetCoverage: number;
+  elementMappingCoverage: number;
+  responsiveCaptureCoverage: boolean;
+}
+
+export interface CaptureTelemetry {
+  jobId: string;
+  strategyUsed: CaptureStrategy;
+  providerLabel: string;
+  lifecycleState: CaptureLifecycleState;
+  navigationOutcome: string;
+  failureCategory?: "blocked" | "auth_required" | "timeout" | "dns" | "network" | "empty" | "ssrf" | "provider_unavailable";
+  renderDurationMs: number;
+  extractionDurationMs: number;
+  reconstructionDurationMs: number;
+  queueDelayMs: number;
+  retryCount: number;
+  cacheHit: boolean;
+  quality: CaptureQualityDimensions;
+  limitations: string[];
+}
+
 export interface WebsiteAnalysisResult {
   id: string;
   url: string;
@@ -624,6 +675,7 @@ export interface WebsiteAnalysisResult {
   alternativePalettes?: RecommendedPalette[];
   selectedPaletteId: string;
   recolorPreview: RecolorPreviewBundle;
+  capture?: CaptureTelemetry;
 }
 
 export interface AnalysisProgressEvent {

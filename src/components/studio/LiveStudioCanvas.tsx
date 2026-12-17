@@ -2,12 +2,14 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertTriangle,
   Columns2,
   Maximize2,
   Minimize2,
   Monitor,
   MousePointerClick,
   Moon,
+  RefreshCw,
   Smartphone,
   SplitSquareHorizontal,
   Sun,
@@ -37,6 +39,8 @@ interface LiveStudioCanvasProps {
   onSelectElement: (elementId: string) => void;
   onSelectDirection: (directionId: string, polarity: "light" | "dark") => void;
   onTogglePolarity: () => void;
+  onRetryCapture?: () => void;
+  isRetryingCapture?: boolean;
 }
 
 type CompareViewMode = "active" | "split" | "side-by-side" | "original";
@@ -79,6 +83,8 @@ export function LiveStudioCanvas({
   onSelectElement,
   onSelectDirection,
   onTogglePolarity,
+  onRetryCapture,
+  isRetryingCapture = false,
 }: LiveStudioCanvasProps) {
   const [inspectMode, setInspectMode] = useState(true);
   const [viewMode, setViewMode] = useState<CompareViewMode>("active");
@@ -384,7 +390,7 @@ export function LiveStudioCanvas({
         </div>
       </div>
 
-      {/* Hover Status & Fidelity Bar */}
+      {/* Hover Status & Honest Capture Fidelity Bar */}
       <div
         className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-1.5 font-mono text-[10px]"
         style={{ borderColor: "var(--chroma-border)", color: "var(--chroma-ink-muted)" }}
@@ -396,146 +402,101 @@ export function LiveStudioCanvas({
               ? "Click any element inside the website canvas to inspect & recolor it"
               : "Interaction mode active — inspect mode paused"}
         </span>
-        <span>
-          Fidelity: {analysis.recolorPreview.fidelity.toUpperCase()} • {Object.keys(elementOverrides).length} element override(s)
+        <span className="flex flex-wrap items-center gap-2">
+          <span>
+            State: {analysis.capture?.lifecycleState ?? (analysis.recolorPreview.reconstructed ? "PARTIAL_RECONSTRUCTION" : "READY")}
+          </span>
+          <span>•</span>
+          <span>
+            Fidelity: {analysis.recolorPreview.fidelity.toUpperCase()}
+            {typeof analysis.recolorPreview.usableElementCount === "number"
+              ? ` (${analysis.recolorPreview.usableElementCount} nodes)`
+              : ""}
+          </span>
+          <span>•</span>
+          <span>{Object.keys(elementOverrides).length} override(s)</span>
         </span>
       </div>
+
+      {analysis.recolorPreview.reconstructed && (
+        <div
+          className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-1.5 text-[11px]"
+          style={{
+            borderColor: "var(--chroma-border)",
+            backgroundColor: "color-mix(in srgb, var(--chroma-warning) 10%, var(--chroma-surface))",
+            color: "var(--chroma-ink-secondary)",
+          }}
+        >
+          <span className="flex items-center gap-1.5">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--chroma-warning)" }} />
+            <span>
+              <strong>Partial Reconstruction ({analysis.extraction.captureMethod}):</strong> {analysis.recolorPreview.fidelityReason}
+            </span>
+          </span>
+          {onRetryCapture && (
+            <button
+              type="button"
+              onClick={onRetryCapture}
+              disabled={isRetryingCapture}
+              className="inline-flex shrink-0 items-center gap-1 rounded border px-2 py-0.5 text-[10px] font-medium disabled:opacity-50"
+              style={{ borderColor: "var(--chroma-border-strong)", backgroundColor: "var(--chroma-surface)" }}
+            >
+              <RefreshCw className={`h-2.5 w-2.5 ${isRetryingCapture ? "animate-spin" : ""}`} />
+              <span>{isRetryingCapture ? "Retrying..." : "Retry Capture"}</span>
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Canvas Viewport */}
       <div className="relative flex-1 overflow-auto p-3" style={{ backgroundColor: "var(--chroma-surface-subtle)" }}>
         {!previewHtmlAvailable ? (
           <div
-            data-testid="live-fallback-preview"
-            className="mx-auto overflow-hidden rounded-xl border transition-colors"
+            data-testid="capture-error-panel"
+            className="mx-auto max-w-xl rounded-xl border p-6 text-xs"
             style={{
-              width: viewportWidth,
-              maxWidth: "100%",
-              backgroundColor: elementOverrides["el-website"]?.background ?? activeTokens.background.hex,
-              color: elementOverrides["el-body-copy"]?.text ?? activeTokens.bodyText.hex,
-              borderColor: activeTokens.border.hex,
+              backgroundColor: "var(--chroma-surface)",
+              borderColor: "var(--chroma-warning)",
+              color: "var(--chroma-ink)",
             }}
           >
-            {/* Simulated Header & Navigation */}
-            <header
-              onClick={() => onSelectElement("el-header")}
-              className="flex cursor-pointer flex-wrap items-center justify-between gap-3 border-b px-6 py-3.5 transition-colors"
-              style={{
-                backgroundColor: elementOverrides["el-header"]?.background ?? activeTokens.surface.hex,
-                borderColor: elementOverrides["el-header"]?.border ?? activeTokens.border.hex,
-              }}
-            >
-              <strong style={{ color: elementOverrides["el-header"]?.text ?? activeTokens.headingText.hex }}>
-                {analysis.extraction.content.ogSiteName || analysis.extraction.hostname}
-              </strong>
-              <nav className="flex items-center gap-4 text-xs" onClick={(e) => { e.stopPropagation(); onSelectElement("el-navigation"); }}>
-                {["Overview", "Solutions", "Resources"].map((item) => (
-                  <span key={item} style={{ color: elementOverrides["el-navigation"]?.text ?? activeTokens.headingText.hex }}>
-                    {item}
-                  </span>
-                ))}
-                <button
-                  type="button"
-                  onClick={(e) => { e.stopPropagation(); onSelectElement("el-buttons"); }}
-                  className="rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors"
-                  style={{
-                    backgroundColor: elementOverrides["el-buttons"]?.background ?? activeTokens.cta.hex,
-                    color: elementOverrides["el-buttons"]?.text ?? activeTokens.ctaText.hex,
-                  }}
-                >
-                  {analysis.extraction.content.ctaLabels[0] ?? "Get Started"}
-                </button>
-              </nav>
-            </header>
-
-            {/* Simulated Hero */}
-            <section
-              onClick={() => onSelectElement("el-hero")}
-              className="cursor-pointer space-y-3 px-6 py-7 transition-colors"
-              style={{
-                background: elementOverrides["el-hero"]?.gradient,
-                backgroundColor: elementOverrides["el-hero"]?.background ?? activeTokens.background.hex,
-              }}
-            >
-              <span
-                className="inline-block rounded-full border px-2.5 py-0.5 text-[10px] font-semibold"
-                style={{
-                  backgroundColor: activeTokens.elevatedSurface.hex,
-                  color: activeTokens.accent.hex,
-                  borderColor: activeTokens.border.hex,
-                }}
-              >
-                {analysis.brand.primaryIndustry.label}
-              </span>
-              <h2
-                onClick={(e) => { e.stopPropagation(); onSelectElement("el-headings"); }}
-                className="text-2xl font-semibold tracking-tight"
-                style={{ color: elementOverrides["el-headings"]?.text ?? activeTokens.headingText.hex }}
-              >
-                {analysis.extraction.content.headings[0] ?? analysis.extraction.content.title ?? analysis.extraction.hostname}
-              </h2>
-              <p className="max-w-xl text-xs leading-relaxed" style={{ color: activeTokens.bodyText.hex }}>
-                {analysis.extraction.content.metaDescription || analysis.recolorPreview.fidelityReason}
-              </p>
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={(e) => { e.stopPropagation(); onSelectElement("el-buttons"); }}
-                  className="rounded-lg px-4 py-2 text-xs font-semibold transition-colors"
-                  style={{
-                    backgroundColor: elementOverrides["el-buttons"]?.background ?? activeTokens.cta.hex,
-                    color: elementOverrides["el-buttons"]?.text ?? activeTokens.ctaText.hex,
-                  }}
-                >
-                  {analysis.extraction.content.ctaLabels[0] ?? "Primary Action"}
-                </button>
-                <span
-                  onClick={(e) => { e.stopPropagation(); onSelectElement("el-links"); }}
-                  className="rounded-lg border px-3.5 py-2 text-xs font-medium"
-                  style={{
-                    backgroundColor: activeTokens.surface.hex,
-                    color: elementOverrides["el-links"]?.text ?? activeTokens.primary.hex,
-                    borderColor: activeTokens.border.hex,
-                  }}
-                >
-                  Learn More
-                </span>
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" style={{ color: "var(--chroma-warning)" }} />
+              <div className="space-y-2">
+                <p className="font-mono text-[10px] uppercase tracking-wider" style={{ color: "var(--chroma-warning)" }}>
+                  Capture Unavailable • State: {analysis.capture?.lifecycleState ?? "FAILED"}
+                </p>
+                <h3 className="text-sm font-semibold">
+                  Unable to Capture Usable Website Preview for {analysis.extraction.hostname}
+                </h3>
+                <p style={{ color: "var(--chroma-ink-secondary)" }}>
+                  {analysis.recolorPreview.fidelityReason || analysis.extraction.statusMessage}
+                </p>
+                {analysis.capture?.quality && (
+                  <div className="grid grid-cols-2 gap-1.5 pt-1 font-mono text-[10px]" style={{ color: "var(--chroma-ink-muted)" }}>
+                    <span>Browser Render: {analysis.capture.quality.browserRenderingCompleted ? "PASS" : "UNAVAILABLE"}</span>
+                    <span>DOM Extract: {analysis.capture.quality.domExtractionCompleted ? "PASS" : "NONE"}</span>
+                    <span>CSS Extract: {analysis.capture.quality.cssExtractionCompleted ? "PASS" : "NONE"}</span>
+                    <span>Screenshot: {analysis.capture.quality.screenshotCaptured ? "PASS" : "UNAVAILABLE"}</span>
+                  </div>
+                )}
+                <p className="pt-1 text-[11px]" style={{ color: "var(--chroma-ink-muted)" }}>
+                  All saved palette tokens and project customizations remain safely preserved.
+                </p>
+                {onRetryCapture && (
+                  <button
+                    type="button"
+                    onClick={onRetryCapture}
+                    disabled={isRetryingCapture}
+                    className="mt-2 inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold text-white disabled:opacity-50"
+                    style={{ backgroundColor: "var(--chroma-accent)" }}
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${isRetryingCapture ? "animate-spin" : ""}`} />
+                    <span>{isRetryingCapture ? "Retrying Capture..." : "Retry Website Capture"}</span>
+                  </button>
+                )}
               </div>
-            </section>
-
-            {/* Simulated Cards & Form */}
-            <div className="grid gap-4 px-6 pb-6 sm:grid-cols-3">
-              {[0, 1, 2].map((idx) => (
-                <div
-                  key={idx}
-                  onClick={() => onSelectElement("el-cards")}
-                  className="cursor-pointer rounded-xl border p-4 transition-colors"
-                  style={{
-                    backgroundColor: elementOverrides["el-cards"]?.background ?? activeTokens.surface.hex,
-                    borderColor: elementOverrides["el-cards"]?.border ?? activeTokens.border.hex,
-                  }}
-                >
-                  <h3 className="text-xs font-semibold" style={{ color: activeTokens.headingText.hex }}>
-                    {analysis.extraction.content.headings[idx + 1] ?? `Structured Section ${idx + 1}`}
-                  </h3>
-                  <p className="mt-1 text-[11px]" style={{ color: activeTokens.mutedText.hex }}>
-                    Live token surface, heading, body, and border hierarchy preview.
-                  </p>
-                </div>
-              ))}
             </div>
-
-            <footer
-              onClick={() => onSelectElement("el-footer")}
-              className="flex cursor-pointer items-center justify-between border-t px-6 py-3 text-[11px] transition-colors"
-              style={{
-                backgroundColor: elementOverrides["el-footer"]?.background ?? activeTokens.surface.hex,
-                color: elementOverrides["el-footer"]?.text ?? activeTokens.mutedText.hex,
-                borderColor: activeTokens.border.hex,
-              }}
-            >
-              <span>{analysis.extraction.hostname} — Isolated Reconstructed Preview</span>
-              <span style={{ color: activeTokens.primary.hex }}>Accessibility {activePalette.accessibility.aaPassCount}/{activePalette.accessibility.totalChecks} AA</span>
-            </footer>
           </div>
         ) : viewMode === "side-by-side" ? (
           <div className="grid h-[560px] gap-3 lg:grid-cols-2">

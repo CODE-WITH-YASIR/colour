@@ -79,6 +79,7 @@ export function AnalysisWorkspace({
   const [codeRegenNonce, setCodeRegenNonce] = useState(0);
   const [regenSeed, setRegenSeed] = useState(1);
   const [isRegeneratingAll, setIsRegeneratingAll] = useState(false);
+  const [isRetryingCapture, setIsRetryingCapture] = useState(false);
 
   const initialDirection =
     initialAnalysis.palettes.find(
@@ -422,6 +423,35 @@ export function AnalysisWorkspace({
     [basePalette.lockedRoles, effectivePalette.tokens, handleSmartEditToken]
   );
 
+  const handleRetryCapture = useCallback(async () => {
+    if (!analysis.url || analysis.url.startsWith("upload://")) return;
+    setIsRetryingCapture(true);
+    try {
+      const res = await fetch("/api/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          url: analysis.url,
+          bypassCache: true,
+        }),
+      });
+      if (!res.ok) return;
+      const fresh = (await res.json()) as WebsiteAnalysisResult;
+      // Preserve user's active edited direction, overrides, history, and snapshots cleanly
+      setAnalysis((prev) => ({
+        ...prev,
+        extraction: fresh.extraction,
+        recolorPreview: fresh.recolorPreview,
+        capture: fresh.capture,
+        manifest: fresh.manifest,
+      }));
+    } catch {
+      // Preserve existing state untouched if retry network request fails
+    } finally {
+      setIsRetryingCapture(false);
+    }
+  }, [analysis.url]);
+
   const generateMasterPromptText = useCallback(() => {
     const versionLabel =
       studio.snapshots[0]?.name ??
@@ -640,6 +670,8 @@ export function AnalysisWorkspace({
                     polarity: studio.present.themePolarity === "light" ? "dark" : "light",
                   })
                 }
+                onRetryCapture={() => void handleRetryCapture()}
+                isRetryingCapture={isRetryingCapture}
               />
             </div>
 

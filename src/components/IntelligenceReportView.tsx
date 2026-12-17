@@ -72,20 +72,48 @@ export function IntelligenceReportView({ analysis }: { analysis: WebsiteAnalysis
         </div>
       )}
 
-      {/* Status Banner if blocked / partial */}
-      {extraction.status !== "success" && (
+      {/* Status & Quality Dimensions Banner */}
+      {(extraction.status !== "success" || analysis.capture) && (
         <div
-          className="chroma-card flex items-start gap-3 p-4"
-          style={{ borderColor: "var(--chroma-warning)" }}
+          className="chroma-card space-y-2 p-4"
+          style={{ borderColor: extraction.status !== "success" ? "var(--chroma-warning)" : "var(--chroma-border)" }}
         >
-          <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0" style={{ color: "var(--chroma-warning)" }} />
-          <div>
-            <p className="text-sm font-semibold">
-              Capture Status: {extraction.status.toUpperCase()} ({extraction.captureMethod})
-            </p>
-            <p className="mt-0.5 text-xs" style={{ color: "var(--chroma-ink-secondary)" }}>
-              {extraction.statusMessage}
-            </p>
+          <div className="flex items-start gap-3">
+            <ShieldAlert
+              className="mt-0.5 h-5 w-5 shrink-0"
+              style={{ color: extraction.status !== "success" ? "var(--chroma-warning)" : "var(--chroma-accent)" }}
+            />
+            <div className="flex-1">
+              <p className="text-sm font-semibold">
+                Capture Status: {extraction.status.toUpperCase()} ({extraction.captureMethod})
+                {analysis.capture ? ` • ${analysis.capture.lifecycleState}` : ""}
+              </p>
+              <p className="mt-0.5 text-xs" style={{ color: "var(--chroma-ink-secondary)" }}>
+                {extraction.statusMessage}
+              </p>
+              {analysis.capture?.quality && (
+                <div className="mt-2 flex flex-wrap gap-2 font-mono text-[10px]">
+                  <span className="rounded border px-2 py-0.5" style={{ borderColor: "var(--chroma-border)" }}>
+                    Browser: {analysis.capture.quality.browserRenderingCompleted ? "YES" : "NO"}
+                  </span>
+                  <span className="rounded border px-2 py-0.5" style={{ borderColor: "var(--chroma-border)" }}>
+                    DOM: {analysis.capture.quality.domExtractionCompleted ? "YES" : "NO"}
+                  </span>
+                  <span className="rounded border px-2 py-0.5" style={{ borderColor: "var(--chroma-border)" }}>
+                    CSS: {analysis.capture.quality.cssExtractionCompleted ? "YES" : "NO"}
+                  </span>
+                  <span className="rounded border px-2 py-0.5" style={{ borderColor: "var(--chroma-border)" }}>
+                    Screenshot: {analysis.capture.quality.screenshotCaptured ? "YES" : "NO"}
+                  </span>
+                  <span className="rounded border px-2 py-0.5" style={{ borderColor: "var(--chroma-border)" }}>
+                    Elements Mapped: {analysis.capture.quality.elementMappingCoverage}%
+                  </span>
+                  <span className="rounded border px-2 py-0.5" style={{ borderColor: "var(--chroma-border)" }}>
+                    Responsive: {analysis.capture.quality.responsiveCaptureCoverage ? "YES" : "NO"}
+                  </span>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}
