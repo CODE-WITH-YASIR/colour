@@ -2,10 +2,17 @@ import * as cheerio from "cheerio";
 import { buildDiscoveredElementTree } from "./element-tree";
 import { DEMO_FIXTURES } from "./fixtures";
 import { extractDominantColorsFromPng } from "./screenshot-colors";
+import { extractAnimationsFromMarkup } from "@/lib/capture/animation-extractor";
 import {
   attemptMultiProviderBrowserCapture,
   type BrowserCapturePayload,
 } from "@/lib/capture/browser-providers";
+import {
+  CAPTURE_CONTRACT_VERSION,
+  createDefaultStageMap,
+  normalizeCaptureResult,
+  type CaptureResultContract,
+} from "@/lib/capture/capture-contract";
 import { getDeltaE2000 } from "@/lib/color/metrics";
 import { parseCssColor, toColorCoordinates } from "@/lib/color/spaces";
 import {
@@ -333,6 +340,7 @@ function buildEvidenceFromBrowserPayload(
       svgColors: normalizedSvgColors.slice(0, 12),
       repeatedPatterns,
       breakpoints: payload.breakpoints,
+      animations: payload.animations,
     },
   };
 
@@ -434,6 +442,7 @@ async function analyzeWithHttpFallback(
     .filter((h): h is string => Boolean(h))
     .slice(0, 3);
 
+  const cssResources: Array<{ url: string; bytes: number; variableCount: number }> = [];
   for (const href of stylesheetHrefs) {
     try {
       const resolvedSheet = new URL(href, res.finalUrl).toString();
@@ -446,13 +455,21 @@ async function analyzeWithHttpFallback(
       });
       if (sheetRes.ok && sheetRes.text) {
         inlineCssParts.push(sheetRes.text);
+        const sheetVars = (sheetRes.text.match(/--[a-zA-Z0-9-_]+\s*:/g) ?? []).length;
+        cssResources.push({
+          url: resolvedSheet,
+          bytes: sheetRes.bytesRead,
+          variableCount: sheetVars,
+        });
       }
     } catch {
       // Ignore unreachable or SSRF-blocked external stylesheet without failing capture
     }
   }
 
-  const parsedCss = parseCssTokensAndColors(inlineCssParts.join("\n"));
+  const combinedCss = inlineCssParts.join("\n");
+  const parsedCss = parseCssTokensAndColors(combinedCss);
+  const animations = extractAnimationsFromMarkup(rawHtml, combinedCss);
   const extractedColors = clusterColorCounts(parsedCss.colorEntries);
 
   const headings = $("h1, h2, h3")
@@ -576,9 +593,11 @@ async function analyzeWithHttpFallback(
       svgColors: [],
       repeatedPatterns: [],
       breakpoints: parsedCss.breakpoints,
+      animations,
     },
   };
   extraction.elementTree = buildDiscoveredElementTree(rawHtml, extraction);
+  void cssResources;
 
   return { extraction, rawHtml };
 }
@@ -592,6 +611,7 @@ export interface WebsiteCaptureOutcome {
   extractionDurationMs: number;
   limitations: string[];
   failureCategory?: "blocked" | "auth_required" | "timeout" | "dns" | "network" | "empty" | "ssrf" | "provider_unavailable";
+  captureResult: CaptureResultContract;
 }
 
 /**
@@ -626,6 +646,34 @@ export async function extractWebsiteEvidenceDetailed(
       },
     };
     demoExtraction.elementTree = buildDiscoveredElementTree(demo.rawHtml, demoExtraction);
+    const stages = createDefaultStageMap("ok");
+    const captureResult = normalizeCaptureResult(
+      {
+        version: CAPTURE_CONTRACT_VERSION,
+        kind: "full_browser",
+        lifecycleState: "FULL_BROWSER_CAPTURE",
+        strategy: "local-playwright",
+        originalUrl: demo.url,
+        finalUrl: demo.url,
+        httpStatus: 200,
+        title: demoExtraction.content.title,
+        renderedHtml: demo.rawHtml,
+        domTree: demoExtraction.elementTree,
+        computedStyles: demoExtraction.visual.cssVariables,
+        screenshots: { desktopDataUrl: null, mobileDataUrl: null },
+        assets: { imageUrls: [], logoUrl: null, svgCount: demoExtraction.structure.svgCount },
+        animations: extractAnimationsFromMarkup(demo.rawHtml),
+        responsive: { desktopChecked: true, mobileChecked: true, mobileOverflowDetected: false, breakpoints: [] },
+        elementMapping: { mappedCount: demoExtraction.elementTree.length, totalDomNodes: demoExtraction.structure.domNodes, coveragePct: 100 },
+        fidelity: { level: "exact", reason: "Reference specimen capture", usableElementCount: demoExtraction.elementTree.length },
+        warnings: [],
+        errors: [],
+        recoveryRecommendations: [],
+        stages,
+      },
+      { originalUrl: demo.url }
+    );
+    demoExtraction.captureResult = captureResult;
     return {
       extraction: demoExtraction,
       rawHtml: demo.rawHtml,
@@ -634,19 +682,39 @@ export async function extractWebsiteEvidenceDetailed(
       renderDurationMs: Date.now() - startMs,
       extractionDurationMs: Date.now() - startMs,
       limitations: [],
+      captureResult,
     };
   }
 
   const ssrf = await validatePublicUrlWithDns(rawUrl);
   if (!ssrf.allowed || !ssrf.normalizedUrl || !ssrf.hostname) {
+    const emptyExtraction = buildEmptyEvidence(
+      rawUrl,
+      ssrf.hostname ?? "invalid-host",
+      "blocked",
+      ssrf.reason ?? "URL rejected by security policy.",
+      "playwright-browser"
+    );
+    const stages = createDefaultStageMap("skipped");
+    stages.dns_connectivity = { status: "failed", durationMs: Date.now() - startMs, note: ssrf.reason };
+    const captureResult = normalizeCaptureResult(
+      {
+        version: CAPTURE_CONTRACT_VERSION,
+        kind: "failed",
+        lifecycleState: "FAILED",
+        strategy: "none",
+        originalUrl: rawUrl,
+        finalUrl: rawUrl,
+        fidelity: { level: "unavailable", reason: ssrf.reason ?? "URL rejected by SSRF policy", usableElementCount: 0 },
+        errors: [{ stage: "dns_connectivity", code: "SSRF_BLOCKED", message: ssrf.reason ?? "Blocked", retryable: false }],
+        recoveryRecommendations: ["Supply a public HTTPS website URL or upload project files directly."],
+        stages,
+      },
+      { originalUrl: rawUrl, fallbackReason: ssrf.reason }
+    );
+    emptyExtraction.captureResult = captureResult;
     return {
-      extraction: buildEmptyEvidence(
-        rawUrl,
-        ssrf.hostname ?? "invalid-host",
-        "blocked",
-        ssrf.reason ?? "URL rejected by security policy.",
-        "playwright-browser"
-      ),
+      extraction: emptyExtraction,
       rawHtml: "",
       strategyUsed: "none",
       providerLabel: "SSRF Policy Gate",
@@ -654,46 +722,147 @@ export async function extractWebsiteEvidenceDetailed(
       extractionDurationMs: Date.now() - startMs,
       limitations: [ssrf.reason ?? "URL rejected by SSRF policy"],
       failureCategory: /dns/i.test(ssrf.reason ?? "") ? "dns" : "ssrf",
+      captureResult,
     };
   }
 
-  // Strategy A -> Strategy B (and local Playwright if installed)
+  // Strategy A/B/C: Remote & Local Multi-Provider Browser Capture
   const browserAttempt = await attemptMultiProviderBrowserCapture(
     ssrf.normalizedUrl,
     options.signal
   );
 
   if (browserAttempt.payload) {
+    const p = browserAttempt.payload;
     const renderDurationMs = Date.now() - startMs;
-    const extraction = buildEvidenceFromBrowserPayload(
-      ssrf.normalizedUrl,
-      browserAttempt.payload
-    );
+    const extraction = buildEvidenceFromBrowserPayload(ssrf.normalizedUrl, p);
     const failureCategory =
       extraction.status === "blocked"
         ? "blocked"
         : extraction.status === "auth_required"
           ? "auth_required"
           : undefined;
+    const stages = createDefaultStageMap("ok");
+    if (!p.desktopPngBase64) stages.screenshot = { status: "failed", durationMs: 0, note: p.stageNotes.screenshot ?? "Desktop screenshot unavailable" };
+    if (!p.mobileChecked) stages.responsive_capture = { status: p.mobileChecked ? "ok" : "partial", durationMs: 0, note: p.stageNotes.responsive_capture };
+
+    const captureResult = normalizeCaptureResult(
+      {
+        version: CAPTURE_CONTRACT_VERSION,
+        kind: extraction.status === "success" ? "full_browser" : "partial_reconstruction",
+        lifecycleState: extraction.status === "success" ? "FULL_BROWSER_CAPTURE" : "PARTIAL_RECONSTRUCTION",
+        strategy: p.strategyUsed,
+        originalUrl: rawUrl,
+        finalUrl: p.finalUrl,
+        httpStatus: p.httpStatus,
+        title: extraction.content.title || null,
+        renderedHtml: p.rawHtml,
+        domTree: extraction.elementTree ?? [],
+        computedStyles: extraction.visual.cssVariables,
+        screenshots: {
+          desktopDataUrl: extraction.visual.desktopScreenshotDataUrl ?? null,
+          mobileDataUrl: extraction.visual.mobileScreenshotDataUrl ?? null,
+        },
+        assets: {
+          imageUrls: extraction.content.imageUrls ?? [],
+          logoUrl: extraction.visual.logoUrl ?? null,
+          svgCount: extraction.structure.svgCount,
+        },
+        animations: p.animations,
+        responsive: {
+          desktopChecked: true,
+          mobileChecked: p.mobileChecked,
+          mobileOverflowDetected: p.mobileOverflowDetected,
+          breakpoints: extraction.technical?.breakpoints ?? [],
+        },
+        elementMapping: {
+          mappedCount: (extraction.elementTree ?? []).length,
+          totalDomNodes: extraction.structure.domNodes,
+          coveragePct: (extraction.elementTree ?? []).length > 0 ? Math.min(100, Math.round(((extraction.elementTree ?? []).length / 12) * 100)) : 0,
+        },
+        fidelity: {
+          level: "high",
+          reason: extraction.statusMessage,
+          usableElementCount: extraction.structure.domNodes,
+        },
+        warnings: [...browserAttempt.errors, ...p.warnings],
+        errors: [],
+        recoveryRecommendations: [],
+        stages,
+      },
+      { originalUrl: ssrf.normalizedUrl }
+    );
+    extraction.captureResult = captureResult;
+
     return {
       extraction,
-      rawHtml: browserAttempt.payload.rawHtml,
-      strategyUsed: browserAttempt.payload.strategyUsed,
-      providerLabel: browserAttempt.payload.providerLabel,
+      rawHtml: p.rawHtml,
+      strategyUsed: p.strategyUsed,
+      providerLabel: p.providerLabel,
       renderDurationMs,
       extractionDurationMs: Date.now() - startMs,
-      limitations: browserAttempt.errors,
+      limitations: [...browserAttempt.errors, ...p.warnings],
       failureCategory,
+      captureResult,
     };
   }
 
-  // Strategy C: Streaming Static HTTP + CSS Extraction
+  // Strategy D: Streaming Static HTTP + CSS Extraction
   try {
     const httpRes = await analyzeWithHttpFallback(
       ssrf.normalizedUrl,
       options.signal,
       browserAttempt.errors
     );
+    const stages = createDefaultStageMap("ok");
+    stages.js_execution = { status: "skipped", durationMs: 0, note: "Client JS not executed in static HTTP mode" };
+    stages.screenshot = { status: "skipped", durationMs: 0, note: "Screenshots unavailable without browser worker" };
+    stages.responsive_capture = { status: "skipped", durationMs: 0, note: "Mobile viewport requires browser worker" };
+
+    const captureResult = normalizeCaptureResult(
+      {
+        version: CAPTURE_CONTRACT_VERSION,
+        kind: "static_http",
+        lifecycleState: "STATIC_HTTP_CAPTURE",
+        strategy: "static-http",
+        originalUrl: rawUrl,
+        finalUrl: httpRes.extraction.finalUrl,
+        httpStatus: 200,
+        title: httpRes.extraction.content.title || null,
+        renderedHtml: httpRes.rawHtml,
+        domTree: httpRes.extraction.elementTree ?? [],
+        computedStyles: httpRes.extraction.visual.cssVariables,
+        assets: {
+          imageUrls: httpRes.extraction.content.imageUrls ?? [],
+          logoUrl: httpRes.extraction.visual.logoUrl ?? null,
+          svgCount: httpRes.extraction.structure.svgCount,
+        },
+        animations: httpRes.extraction.technical?.animations,
+        responsive: {
+          desktopChecked: false,
+          mobileChecked: false,
+          mobileOverflowDetected: null,
+          breakpoints: httpRes.extraction.technical?.breakpoints ?? [],
+        },
+        elementMapping: {
+          mappedCount: (httpRes.extraction.elementTree ?? []).length,
+          totalDomNodes: httpRes.extraction.structure.domNodes,
+          coveragePct: (httpRes.extraction.elementTree ?? []).length > 0 ? Math.min(100, Math.round(((httpRes.extraction.elementTree ?? []).length / 12) * 100)) : 0,
+        },
+        fidelity: {
+          level: "approximate",
+          reason: httpRes.extraction.statusMessage,
+          usableElementCount: httpRes.extraction.structure.domNodes,
+        },
+        warnings: browserAttempt.errors,
+        errors: [],
+        recoveryRecommendations: ["Configure Browserless or Cloudflare Browser Run credentials for full JS hydration and screenshots."],
+        stages,
+      },
+      { originalUrl: ssrf.normalizedUrl }
+    );
+    httpRes.extraction.captureResult = captureResult;
+
     return {
       extraction: httpRes.extraction,
       rawHtml: httpRes.rawHtml,
@@ -711,6 +880,7 @@ export async function extractWebsiteEvidenceDetailed(
           : httpRes.extraction.status === "auth_required"
             ? "auth_required"
             : undefined,
+      captureResult,
     };
   } catch (httpErr) {
     const msg = httpErr instanceof Error ? httpErr.message : "Network/fetch failure";
@@ -722,6 +892,12 @@ export async function extractWebsiteEvidenceDetailed(
       `Could not capture target website: ${msg}`,
       "http-fallback"
     );
+    const captureResult = normalizeCaptureResult(null, {
+      originalUrl: ssrf.normalizedUrl,
+      fallbackReason: msg,
+    });
+    extraction.captureResult = captureResult;
+
     return {
       extraction,
       rawHtml: "",
@@ -731,6 +907,7 @@ export async function extractWebsiteEvidenceDetailed(
       extractionDurationMs: Date.now() - startMs,
       limitations: [msg, ...browserAttempt.errors],
       failureCategory: isTimeout ? "timeout" : "network",
+      captureResult,
     };
   }
 }

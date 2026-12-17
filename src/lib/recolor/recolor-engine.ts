@@ -4,6 +4,7 @@ import {
   hasUsableReconstructionEvidence,
   inspectHtmlRenderability,
   reconstructPartialWebsiteHtml,
+  reconstructVisualScreenshotHtml,
 } from "./website-reconstructor";
 import type {
   CustomTokenEntry,
@@ -380,8 +381,11 @@ export function buildRecolorPreviewBundle(
 
   const isHardBlocked = extraction.status === "blocked" || extraction.status === "auth_required";
   const usableEvidence = hasUsableReconstructionEvidence(extraction);
+  const hasScreenshotVisual = Boolean(
+    extraction.visual.desktopScreenshotDataUrl || extraction.visual.screenshotColors.length > 0
+  );
 
-  if (!rawHtml && !usableEvidence) {
+  if (!rawHtml && !usableEvidence && !hasScreenshotVisual) {
     return {
       available: false,
       reconstructed: false,
@@ -439,6 +443,22 @@ export function buildRecolorPreviewBundle(
       fidelity: "approximate",
       fidelityReason: `Partial evidence reconstruction: ${renderability.reason} Rebuilt ${recon.reconstructedElementCount} verified components from extracted DOM metadata and stylesheets.`,
       sanitizedHtml: recon.html,
+      mappedTokenCount,
+      totalExtractedColors: totalColors,
+      sourceColorMap,
+    };
+  }
+
+  const visualRecon = reconstructVisualScreenshotHtml(extraction);
+  if (visualRecon && !isHardBlocked) {
+    return {
+      available: true,
+      reconstructed: true,
+      usableElementCount: visualRecon.elementCount,
+      fidelity: "approximate",
+      fidelityReason:
+        "Visual screenshot-based reconstruction: DOM/CSS extraction was unavailable, so pixel color extraction and live token editing use the captured screenshot frame.",
+      sanitizedHtml: visualRecon.html,
       mappedTokenCount,
       totalExtractedColors: totalColors,
       sourceColorMap,

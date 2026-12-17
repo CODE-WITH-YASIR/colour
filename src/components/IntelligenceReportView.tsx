@@ -111,6 +111,11 @@ export function IntelligenceReportView({ analysis }: { analysis: WebsiteAnalysis
                   <span className="rounded border px-2 py-0.5" style={{ borderColor: "var(--chroma-border)" }}>
                     Responsive: {analysis.capture.quality.responsiveCaptureCoverage ? "YES" : "NO"}
                   </span>
+                  {extraction.technical?.animations && extraction.technical.animations.libraries.length > 0 && (
+                    <span className="rounded border px-2 py-0.5" style={{ borderColor: "var(--chroma-border)" }}>
+                      Motion: {extraction.technical.animations.libraries.join(", ")}
+                    </span>
+                  )}
                 </div>
               )}
             </div>

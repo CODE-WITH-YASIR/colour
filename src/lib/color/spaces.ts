@@ -106,11 +106,28 @@ export function describeColorName(oklch: OKLCHColor): string {
 export function parseCssColor(input: string, allowLowAlpha = false): Color | null {
   if (!input || typeof input !== "string") return null;
   const trimmed = input.trim();
-  if (!trimmed || trimmed === "transparent" || trimmed === "none" || trimmed === "inherit") {
+  if (
+    !trimmed ||
+    trimmed === "transparent" ||
+    trimmed === "none" ||
+    trimmed === "inherit" ||
+    trimmed === "currentcolor" ||
+    trimmed === "initial" ||
+    trimmed === "unset"
+  ) {
     return null;
   }
-  const parsed = parse(trimmed);
-  if (!parsed) return null;
+  // Skip CSS expressions/relative syntax (var(--x), calc(), color-mix(), rgb(from ...)) that culori cannot parse statically
+  if (/\b(?:var|calc|env|clamp|min|max|color-mix|light-dark)\s*\(|\(\s*from\s+/i.test(trimmed)) {
+    return null;
+  }
+  let parsed: Color | undefined;
+  try {
+    parsed = parse(trimmed);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== "object") return null;
   if (!allowLowAlpha && typeof parsed.alpha === "number" && parsed.alpha <= 0.05) {
     return null;
   }

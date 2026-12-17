@@ -1,3 +1,6 @@
+import type { AnimationMetadata } from "@/lib/capture/animation-extractor";
+import type { CaptureResultContract } from "@/lib/capture/capture-contract";
+
 export type HarmonyType =
   | "complementary"
   | "analogous"
@@ -447,7 +450,9 @@ export interface ExtractedWebsiteEvidence {
     svgColors: Array<{ hex: string; kind: "fill" | "stroke"; count: number }>;
     repeatedPatterns: string[];
     breakpoints: string[];
+    animations?: AnimationMetadata;
   };
+  captureResult?: CaptureResultContract;
   elementTree?: DiscoveredElementNode[];
 }
 
@@ -627,11 +632,14 @@ export type CaptureLifecycleState =
   | "CANCELLED";
 
 export type CaptureStrategy =
+  | "cloudflare-browser-run"
+  | "browserless"
   | "primary-browser-service"
   | "secondary-browser-service"
   | "local-playwright"
   | "static-http"
   | "partial-reconstruction"
+  | "visual-reconstruction"
   | "none";
 
 export interface CaptureQualityDimensions {
@@ -676,6 +684,7 @@ export interface WebsiteAnalysisResult {
   selectedPaletteId: string;
   recolorPreview: RecolorPreviewBundle;
   capture?: CaptureTelemetry;
+  captureResult?: CaptureResultContract;
 }
 
 export interface AnalysisProgressEvent {

@@ -351,3 +351,77 @@ ${cssVarsDecl}
 
   return { html, reconstructedElementCount: elemCount };
 }
+
+/**
+ * Strategy F: Visual Screenshot-Based Reconstruction when DOM/HTML extraction is
+ * unavailable or blocked, while screenshot pixels or dominant visual colors exist.
+ */
+export function reconstructVisualScreenshotHtml(
+  extraction: ExtractedWebsiteEvidence
+): { html: string; elementCount: number } | null {
+  const shot = extraction.visual.desktopScreenshotDataUrl;
+  const pixelColors = extraction.visual.screenshotColors;
+  if (!shot && pixelColors.length === 0) {
+    return null;
+  }
+
+  const brandName = escapeHtml(extraction.content.title || extraction.hostname);
+  const bg = extraction.visual.backgroundHex || "#FFFFFF";
+  const surface = extraction.visual.surfaceHex || "#F8FAFC";
+  const text = extraction.visual.primaryTextHex || "#0F172A";
+  const border = "rgba(15, 23, 42, 0.14)";
+  const swatches = (pixelColors.length > 0 ? pixelColors : extraction.visual.extractedColors).slice(0, 8);
+
+  const html = `<!doctype html>
+<html lang="en" data-chroma-reconstructed="visual-screenshot">
+<head>
+  <meta charset="utf-8" />
+  <title>${brandName} — Visual Screenshot Reconstruction</title>
+  <style id="chroma-render-baseline">
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      visibility: visible !important;
+      opacity: 1 !important;
+      min-height: 100vh;
+      background-color: ${bg};
+      color: ${text};
+      font-family: system-ui, sans-serif;
+    }
+    header { padding: 14px 24px; background: ${surface}; border-bottom: 1px solid ${border}; display: flex; justify-content: space-between; align-items: center; }
+    main { max-width: 980px; margin: 24px auto; padding: 0 24px; display: flex; flex-direction: column; gap: 20px; }
+    .shot-frame { border-radius: 12px; border: 1px solid ${border}; background: ${surface}; padding: 14px; text-align: center; }
+    .shot-frame img { max-width: 100%; max-height: 440px; border-radius: 8px; border: 1px solid ${border}; }
+    .swatch-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px; }
+    .swatch { border-radius: 8px; border: 1px solid ${border}; background: ${surface}; padding: 10px; font-family: monospace; font-size: 11px; }
+    .chip { height: 32px; border-radius: 6px; margin-bottom: 6px; border: 1px solid ${border}; }
+  </style>
+</head>
+<body data-chroma-el="el-website">
+  <header data-chroma-el="el-header">
+    <strong>${brandName}</strong>
+    <span style="font-size:11px;opacity:0.75;">Visual Screenshot Reconstruction (DOM/CSS limited)</span>
+  </header>
+  <main>
+    ${
+      shot
+        ? `<section class="shot-frame" data-chroma-el="el-images">
+            <img src="${escapeHtml(shot)}" alt="${brandName} captured screenshot" />
+          </section>`
+        : ""
+    }
+    <section class="swatch-grid" data-chroma-el="el-cards">
+      ${swatches
+        .map(
+          (s) => `<div class="swatch"><div class="chip" style="background:${s.hex};"></div><div>${s.hex}</div></div>`
+        )
+        .join("")}
+    </section>
+  </main>
+</body>
+</html>`;
+
+  return { html, elementCount: 2 + swatches.length };
+}
+

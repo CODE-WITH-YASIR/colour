@@ -200,7 +200,9 @@ export async function runUniversalAnalysisPipeline(
       const meta = websiteCaptureMeta;
       const browserRendered = Boolean(
         meta &&
-          (meta.strategyUsed === "primary-browser-service" ||
+          (meta.strategyUsed === "cloudflare-browser-run" ||
+            meta.strategyUsed === "browserless" ||
+            meta.strategyUsed === "primary-browser-service" ||
             meta.strategyUsed === "secondary-browser-service" ||
             meta.strategyUsed === "local-playwright")
       );
@@ -279,6 +281,7 @@ export async function runUniversalAnalysisPipeline(
         selectedPaletteId: top[0]?.id ?? "",
         recolorPreview,
         capture,
+        captureResult: meta?.captureResult,
       };
 
       if (!options.skipSave) {
