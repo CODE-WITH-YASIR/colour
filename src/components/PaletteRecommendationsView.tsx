@@ -19,9 +19,18 @@ import {
   X,
 } from "lucide-react";
 import { AdvancedColorPicker } from "@/components/studio/AdvancedColorPicker";
-import type { RecommendedPalette, SemanticRoleKey } from "@/types/chroma";
+import { LiveStudioCanvas } from "@/components/studio/LiveStudioCanvas";
+import type {
+  CustomTokenEntry,
+  DesignSnapshot,
+  ElementOverride,
+  RecommendedPalette,
+  SemanticRoleKey,
+  WebsiteAnalysisResult,
+} from "@/types/chroma";
 
 interface Props {
+  analysis?: WebsiteAnalysisResult;
   palettes: RecommendedPalette[];
   alternativePalettes?: RecommendedPalette[];
   effectivePaletteOverride?: RecommendedPalette;
@@ -29,14 +38,20 @@ interface Props {
   useCounterpartTheme: boolean;
   isRegeneratingAll?: boolean;
   tokenOverrides?: Partial<Record<SemanticRoleKey, string>>;
+  elementOverrides?: Record<string, ElementOverride>;
+  customTokens?: CustomTokenEntry[];
+  snapshots?: DesignSnapshot[];
+  selectedElementId?: string;
   recentColors?: string[];
   favoriteColors?: string[];
   onToggleCounterpartTheme: () => void;
   onSelect: (id: string) => void;
+  onSelectElement?: (id: string) => void;
   onFeedback: (palette: RecommendedPalette, signal: "like" | "reject") => void;
   onSavePalette: (palette: RecommendedPalette) => void;
   onRegenerateAll?: () => void;
   onEditToken?: (role: SemanticRoleKey, hex: string, previousHex: string) => void;
+  onRegenerateRole?: (role: SemanticRoleKey) => void;
   onResetToken?: (role: SemanticRoleKey, previousHex: string) => void;
   onToggleLock?: (role: SemanticRoleKey) => void;
   onToggleFavorite?: (hex: string) => void;
@@ -45,15 +60,25 @@ interface Props {
 const PREVIEW_ROLES: Array<{ key: SemanticRoleKey; label: string }> = [
   { key: "background", label: "Background" },
   { key: "surface", label: "Surface" },
+  { key: "elevatedSurface", label: "Elevated Surface" },
+  { key: "border", label: "Border" },
   { key: "primary", label: "Primary" },
   { key: "secondary", label: "Secondary" },
   { key: "accent", label: "Accent" },
-  { key: "cta", label: "CTA" },
-  { key: "headingText", label: "Heading" },
-  { key: "bodyText", label: "Body" },
+  { key: "cta", label: "CTA Button" },
+  { key: "ctaHover", label: "CTA Hover" },
+  { key: "ctaText", label: "CTA Text" },
+  { key: "headingText", label: "Heading Text" },
+  { key: "bodyText", label: "Body Text" },
+  { key: "mutedText", label: "Muted Text" },
+  { key: "focusRing", label: "Focus Ring" },
+  { key: "success", label: "Success" },
+  { key: "warning", label: "Warning" },
+  { key: "error", label: "Error" },
 ];
 
 export function PaletteRecommendationsView({
+  analysis,
   palettes,
   alternativePalettes = [],
   effectivePaletteOverride,
@@ -61,14 +86,20 @@ export function PaletteRecommendationsView({
   useCounterpartTheme,
   isRegeneratingAll = false,
   tokenOverrides = {},
+  elementOverrides = {},
+  customTokens = [],
+  snapshots = [],
+  selectedElementId = "el-website",
   recentColors = [],
   favoriteColors = [],
   onToggleCounterpartTheme,
   onSelect,
+  onSelectElement,
   onFeedback,
   onSavePalette,
   onRegenerateAll,
   onEditToken,
+  onRegenerateRole,
   onResetToken,
   onToggleLock,
   onToggleFavorite,
@@ -76,6 +107,7 @@ export function PaletteRecommendationsView({
   const [copiedHex, setCopiedHex] = useState<string | null>(null);
   const [savedToastId, setSavedToastId] = useState<string | null>(null);
   const [showAlternatives, setShowAlternatives] = useState(false);
+  const [showAllRoles, setShowAllRoles] = useState(false);
   const [editingRole, setEditingRole] = useState<SemanticRoleKey | null>(null);
 
   const baseSelected = palettes.find((p) => p.id === selectedId) ?? palettes[0];
@@ -316,6 +348,33 @@ export function PaletteRecommendationsView({
         </div>
       )}
 
+      {/* Live Synchronized Website Preview — Immediately updates on clicking any Top 5 card or editing any color */}
+      {analysis && (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between px-1">
+            <span className="font-mono text-[10px] uppercase tracking-wider" style={{ color: "var(--chroma-ink-muted)" }}>
+              Live Target Website Preview • Active: {activePalette.name}
+            </span>
+            <span className="font-mono text-[10px]" style={{ color: "var(--chroma-ink-muted)" }}>
+              Click any card above or edit any swatch below to transform live
+            </span>
+          </div>
+          <LiveStudioCanvas
+            analysis={analysis}
+            activeTokens={activeTokens}
+            activePalette={activePalette}
+            themePolarity={useCounterpartTheme ? (activePalette.themePolarity === "light" ? "dark" : "light") : activePalette.themePolarity}
+            elementOverrides={elementOverrides}
+            customTokens={customTokens}
+            snapshots={snapshots}
+            selectedElementId={selectedElementId}
+            onSelectElement={(id) => onSelectElement?.(id)}
+            onSelectDirection={(dirId) => onSelect(dirId)}
+            onTogglePolarity={onToggleCounterpartTheme}
+          />
+        </div>
+      )}
+
       {/* Selected Direction Deep Dive */}
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="chroma-card p-6 lg:col-span-2">
@@ -356,9 +415,22 @@ export function PaletteRecommendationsView({
             {activePalette.suitabilityExplanation}
           </p>
 
-          {/* Swatches Grid with Interactive Color Picker + 1-Click Copy + Lock */}
-          <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {PREVIEW_ROLES.map(({ key, label }) => {
+          {/* Swatches Grid with Interactive Color Picker + 1-Click Copy + Lock + Regenerate */}
+          <div className="mt-5 flex items-center justify-between">
+            <span className="font-mono text-[10px] uppercase tracking-wider" style={{ color: "var(--chroma-ink-muted)" }}>
+              Semantic Color System ({PREVIEW_ROLES.length} editable tokens)
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowAllRoles((v) => !v)}
+              className="rounded-md border px-2 py-0.5 text-[11px] font-medium"
+              style={{ borderColor: "var(--chroma-border)" }}
+            >
+              {showAllRoles ? "Show Core 8 Roles" : `Show All ${PREVIEW_ROLES.length} Roles`}
+            </button>
+          </div>
+          <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {(showAllRoles ? PREVIEW_ROLES : PREVIEW_ROLES.slice(0, 8)).map(({ key, label }) => {
               const token = activeTokens[key];
               const isLocked = activePalette.lockedRoles.includes(key);
               const isEdited = Boolean(tokenOverrides[key]);
@@ -455,6 +527,17 @@ export function PaletteRecommendationsView({
                   </h4>
                 </div>
                 <div className="flex items-center gap-1.5">
+                  {onRegenerateRole && !activePalette.lockedRoles.includes(editingRole) && (
+                    <button
+                      type="button"
+                      onClick={() => onRegenerateRole(editingRole)}
+                      className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs"
+                      style={{ borderColor: "var(--chroma-border)" }}
+                    >
+                      <RefreshCw className="h-3 w-3" />
+                      <span>Regenerate Color</span>
+                    </button>
+                  )}
                   {onToggleLock && (
                     <button
                       type="button"

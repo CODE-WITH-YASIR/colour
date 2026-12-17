@@ -309,7 +309,10 @@ export async function processUniversalInputs(req: UniversalInputRequest): Promis
       gradients: [],
       borders: [],
       shadowsCount: 0,
-      fonts: [{ family: "Inter", usage: "body", sampleSizePx: 16 }],
+      fonts:
+        repositoryContext || parsedArtifacts.some((p) => p.kind === "code")
+          ? [{ family: "System UI", usage: "body", sampleSizePx: 16 }]
+          : [],
       cssVariables: extraCssVars,
       stylesheetsCount: parsedArtifacts.filter((p) => p.extension === "css" || p.extension === "scss").length,
     },

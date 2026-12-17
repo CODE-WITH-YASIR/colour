@@ -13,9 +13,10 @@ import {
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
-import { validateTokensAccessibility } from "@/lib/color/accessibility";
+import { findAccessibleLightnessFix, validateTokensAccessibility } from "@/lib/color/accessibility";
 import { buildPaletteScales } from "@/lib/color/harmony";
-import { toColorCoordinates } from "@/lib/color/spaces";
+import { getContrastRatio } from "@/lib/color/metrics";
+import { clamp, normalizeHue, oklchToHex, toColorCoordinates } from "@/lib/color/spaces";
 import {
   createInitialStudioState,
   studioReducer,
@@ -161,9 +162,9 @@ export function AnalysisWorkspace({
       scales,
       accessibility,
     };
-    updated.scores = scorePalette(updated, analysis.brand);
+    updated.scores = scorePalette(updated, analysis.brand, undefined, undefined, analysis.extraction);
     return updated;
-  }, [basePalette, studio.present.themePolarity, studio.present.tokenOverrides, analysis.brand]);
+  }, [basePalette, studio.present.themePolarity, studio.present.tokenOverrides, analysis.brand, analysis.extraction]);
 
   const elementNodes = useMemo(
     () => analysis.extraction.elementTree ?? [],
@@ -334,6 +335,93 @@ export function AnalysisWorkspace({
     }
   };
 
+  const handleSmartEditToken = useCallback(
+    (role: SemanticRoleKey, hex: string, previousHex: string) => {
+      const upper = hex.toUpperCase();
+      const locked = new Set(basePalette.lockedRoles);
+      const overrides = studio.present.tokenOverrides;
+      const updates: Partial<Record<SemanticRoleKey, string>> = { [role]: upper };
+      const isDark = studio.present.themePolarity === "dark";
+
+      try {
+        const coords = toColorCoordinates(upper);
+        const computeHover = (c: typeof coords) =>
+          oklchToHex(
+            isDark ? clamp(c.oklch.l + 0.06, 0.28, 0.92) : clamp(c.oklch.l - 0.07, 0.18, 0.85),
+            c.oklch.c,
+            c.oklch.h
+          );
+        const bestTextFor = (bgHex: string) => {
+          const wRatio = getContrastRatio("#FFFFFF", bgHex);
+          const dRatio = getContrastRatio("#0B0D12", bgHex);
+          return wRatio >= 4.5 || wRatio >= dRatio ? "#FFFFFF" : "#0B0D12";
+        };
+
+        if (role === "primary") {
+          if (!locked.has("cta") && !overrides.cta) {
+            updates.cta = upper;
+            if (!locked.has("ctaHover") && !overrides.ctaHover) {
+              updates.ctaHover = computeHover(coords);
+            }
+            if (!locked.has("ctaText") && !overrides.ctaText) {
+              updates.ctaText = bestTextFor(upper);
+            }
+          }
+          if (!locked.has("focusRing") && !overrides.focusRing) {
+            const focusRaw = oklchToHex(isDark ? 0.74 : 0.48, Math.max(0.14, coords.oklch.c), coords.oklch.h);
+            const fixed = findAccessibleLightnessFix(focusRaw, effectivePalette.tokens.surface.hex, 3.3);
+            updates.focusRing = fixed?.hex ?? focusRaw;
+          }
+        } else if (role === "cta") {
+          if (!locked.has("ctaHover") && !overrides.ctaHover) {
+            updates.ctaHover = computeHover(coords);
+          }
+          if (!locked.has("ctaText") && !overrides.ctaText) {
+            updates.ctaText = bestTextFor(upper);
+          }
+        }
+      } catch {
+        // Apply single token update if color parsing fails
+      }
+
+      dispatch({
+        type: "SET_TOKEN_VALUES",
+        primaryRole: role,
+        updates,
+        previousHex,
+      });
+    },
+    [basePalette.lockedRoles, studio.present.tokenOverrides, studio.present.themePolarity, effectivePalette.tokens.surface.hex]
+  );
+
+  const handleRegenerateSingleRole = useCallback(
+    (role: SemanticRoleKey) => {
+      if (basePalette.lockedRoles.includes(role)) return;
+      const current = effectivePalette.tokens[role];
+      const nextHue = normalizeHue(current.oklch.h + 38);
+      const nextChroma =
+        role === "background" || role === "surface" || role === "elevatedSurface" || role === "border"
+          ? clamp(current.oklch.c, 0.004, 0.016)
+          : clamp(current.oklch.c || 0.14, 0.08, 0.21);
+      const rawCandidate = oklchToHex(current.oklch.l, nextChroma, nextHue);
+
+      let finalHex = rawCandidate;
+      if (role === "headingText" || role === "bodyText" || role === "mutedText") {
+        const minR = role === "headingText" ? 6.0 : role === "bodyText" ? 5.5 : 4.6;
+        finalHex =
+          findAccessibleLightnessFix(rawCandidate, effectivePalette.tokens.surface.hex, minR)?.hex ??
+          rawCandidate;
+      } else if (role === "focusRing" || role === "primary" || role === "cta") {
+        finalHex =
+          findAccessibleLightnessFix(rawCandidate, effectivePalette.tokens.background.hex, 3.2)?.hex ??
+          rawCandidate;
+      }
+
+      handleSmartEditToken(role, finalHex, current.hex);
+    },
+    [basePalette.lockedRoles, effectivePalette.tokens, handleSmartEditToken]
+  );
+
   const generateMasterPromptText = useCallback(() => {
     const versionLabel =
       studio.snapshots[0]?.name ??
@@ -467,6 +555,61 @@ export function AnalysisWorkspace({
       {/* TAB 1: 4-Pane Professional Live Website Studio Editor */}
       {activeTab === "studio" && (
         <div className="space-y-3">
+          {/* Interactive Top 5 Direction Selector Bar — immediate live recoloring on every click */}
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5" data-testid="studio-top5-bar">
+            {analysis.palettes.map((p) => {
+              const active = p.id === studio.present.selectedDirectionId;
+              const t = active ? effectivePalette.tokens : p.tokens;
+              const a11y = active ? effectivePalette.accessibility : p.accessibility;
+              const score = active ? effectivePalette.scores.overallScore : p.scores.overallScore;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => {
+                    dispatch({
+                      type: "SELECT_DIRECTION",
+                      directionId: p.id,
+                      polarity: p.themePolarity,
+                    });
+                    void sendFeedback(p, "select");
+                  }}
+                  aria-pressed={active}
+                  className="chroma-card flex flex-col gap-2 p-2.5 text-left transition-all hover:-translate-y-0.5"
+                  style={{
+                    borderColor: active ? "var(--chroma-accent)" : "var(--chroma-border)",
+                    boxShadow: active ? "0 0 0 1px var(--chroma-accent)" : "none",
+                  }}
+                >
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="truncate text-[11px] font-semibold">
+                      #{p.rank} {p.name}
+                    </span>
+                    <span
+                      className="rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums"
+                      style={{ backgroundColor: "var(--chroma-surface-subtle)" }}
+                    >
+                      {score}
+                    </span>
+                  </div>
+                  <div className="flex h-4 w-full overflow-hidden rounded border" style={{ borderColor: "var(--chroma-border)" }}>
+                    {[t.background.hex, t.surface.hex, t.primary.hex, t.secondary.hex, t.accent.hex, t.cta.hex].map(
+                      (hex, i) => (
+                        <div key={i} className="flex-1" style={{ backgroundColor: hex }} title={hex} />
+                      )
+                    )}
+                  </div>
+                  <div className="flex items-center justify-between font-mono text-[10px]" style={{ color: "var(--chroma-ink-muted)" }}>
+                    <span>{p.harmony}</span>
+                    <span>
+                      {a11y.aaPassCount}/{a11y.totalChecks} AA
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
           <div className="grid gap-3 lg:grid-cols-12" style={{ minHeight: "650px" }}>
             <div className="lg:col-span-3 xl:col-span-2">
               <ElementExplorerPanel
@@ -556,6 +699,7 @@ export function AnalysisWorkspace({
 
       {activeTab === "palettes" && (
         <PaletteRecommendationsView
+          analysis={analysis}
           palettes={analysis.palettes}
           alternativePalettes={analysis.alternativePalettes}
           effectivePaletteOverride={effectivePalette}
@@ -563,6 +707,10 @@ export function AnalysisWorkspace({
           useCounterpartTheme={studio.present.themePolarity !== basePalette.themePolarity}
           isRegeneratingAll={isRegeneratingAll}
           tokenOverrides={studio.present.tokenOverrides}
+          elementOverrides={studio.present.elementOverrides}
+          customTokens={studio.present.customTokens}
+          snapshots={studio.snapshots}
+          selectedElementId={selectedElement.id}
           recentColors={studio.recentColors}
           favoriteColors={studio.favoriteColors}
           onToggleCounterpartTheme={() =>
@@ -584,6 +732,7 @@ export function AnalysisWorkspace({
               void sendFeedback(target, "select");
             }
           }}
+          onSelectElement={(id) => dispatch({ type: "SELECT_ELEMENT", elementId: id })}
           onFeedback={(p, signal) => {
             setAnalysis((prev) => ({
               ...prev,
@@ -601,9 +750,8 @@ export function AnalysisWorkspace({
           }}
           onSavePalette={(p) => void handleSavePaletteLibrary(p)}
           onRegenerateAll={() => void handleRegenerateAllDirections()}
-          onEditToken={(role, hex, previousHex) =>
-            dispatch({ type: "SET_TOKEN_VALUE", role, hex, previousHex })
-          }
+          onEditToken={handleSmartEditToken}
+          onRegenerateRole={handleRegenerateSingleRole}
           onResetToken={(role, previousHex) =>
             dispatch({ type: "RESET_TOKEN_VALUE", role, previousHex })
           }
@@ -636,9 +784,7 @@ export function AnalysisWorkspace({
           palette={effectivePalette}
           tokenOverrides={studio.present.tokenOverrides}
           customTokens={studio.present.customTokens}
-          onEditSemanticToken={(role, hex, previousHex) =>
-            dispatch({ type: "SET_TOKEN_VALUE", role, hex, previousHex })
-          }
+          onEditSemanticToken={handleSmartEditToken}
           onResetSemanticToken={(role, previousHex) =>
             dispatch({ type: "RESET_TOKEN_VALUE", role, previousHex })
           }

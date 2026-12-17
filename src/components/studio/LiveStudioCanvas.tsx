@@ -149,6 +149,13 @@ export function LiveStudioCanvas({
     injectCssIntoDoc(doc, "chroma-inspector-highlight", highlightCss);
   }, [activeOverrideCss, inspectMode, selectedElementId]);
 
+  const [iframeLoadTick, setIframeLoadTick] = useState(0);
+
+  const handleActiveIframeLoad = useCallback(() => {
+    syncActiveIframeStyles();
+    setIframeLoadTick((t) => t + 1);
+  }, [syncActiveIframeStyles]);
+
   useEffect(() => {
     syncActiveIframeStyles();
   }, [syncActiveIframeStyles]);
@@ -157,7 +164,7 @@ export function LiveStudioCanvas({
     const doc = compareIframeRef.current?.contentDocument ?? null;
     if (!doc) return;
     injectCssIntoDoc(doc, "chroma-recolor-layer", compareTargetCss);
-  }, [compareTargetCss, viewMode]);
+  }, [compareTargetCss, viewMode, iframeLoadTick]);
 
   // Bind Smart Element Selection events safely from the parent app into same-origin sandboxed iframe
   useEffect(() => {
@@ -199,7 +206,7 @@ export function LiveStudioCanvas({
       doc.removeEventListener("mouseout", handleMouseOut, true);
       doc.removeEventListener("click", handleClick, true);
     };
-  }, [inspectMode, onSelectElement, viewMode, analysis.recolorPreview.sanitizedHtml]);
+  }, [inspectMode, onSelectElement, viewMode, analysis.recolorPreview.sanitizedHtml, iframeLoadTick]);
 
   const viewportWidth =
     viewport === "mobile" ? 390 : viewport === "tablet" ? 768 : "100%";
@@ -398,30 +405,137 @@ export function LiveStudioCanvas({
       <div className="relative flex-1 overflow-auto p-3" style={{ backgroundColor: "var(--chroma-surface-subtle)" }}>
         {!previewHtmlAvailable ? (
           <div
-            className="mx-auto max-w-3xl rounded-xl border p-8 transition-colors"
+            data-testid="live-fallback-preview"
+            className="mx-auto overflow-hidden rounded-xl border transition-colors"
             style={{
-              backgroundColor: activeTokens.background.hex,
-              color: activeTokens.bodyText.hex,
+              width: viewportWidth,
+              maxWidth: "100%",
+              backgroundColor: elementOverrides["el-website"]?.background ?? activeTokens.background.hex,
+              color: elementOverrides["el-body-copy"]?.text ?? activeTokens.bodyText.hex,
               borderColor: activeTokens.border.hex,
             }}
           >
-            <div className="flex items-center justify-between border-b pb-4" style={{ borderColor: activeTokens.border.hex }}>
-              <strong style={{ color: activeTokens.headingText.hex }}>{analysis.extraction.hostname}</strong>
-              <button
-                type="button"
-                onClick={() => onSelectElement("el-buttons")}
-                className="rounded-lg px-4 py-2 text-xs font-semibold"
-                style={{ backgroundColor: activeTokens.cta.hex, color: activeTokens.ctaText.hex }}
+            {/* Simulated Header & Navigation */}
+            <header
+              onClick={() => onSelectElement("el-header")}
+              className="flex cursor-pointer flex-wrap items-center justify-between gap-3 border-b px-6 py-3.5 transition-colors"
+              style={{
+                backgroundColor: elementOverrides["el-header"]?.background ?? activeTokens.surface.hex,
+                borderColor: elementOverrides["el-header"]?.border ?? activeTokens.border.hex,
+              }}
+            >
+              <strong style={{ color: elementOverrides["el-header"]?.text ?? activeTokens.headingText.hex }}>
+                {analysis.extraction.content.ogSiteName || analysis.extraction.hostname}
+              </strong>
+              <nav className="flex items-center gap-4 text-xs" onClick={(e) => { e.stopPropagation(); onSelectElement("el-navigation"); }}>
+                {["Overview", "Solutions", "Resources"].map((item) => (
+                  <span key={item} style={{ color: elementOverrides["el-navigation"]?.text ?? activeTokens.headingText.hex }}>
+                    {item}
+                  </span>
+                ))}
+                <button
+                  type="button"
+                  onClick={(e) => { e.stopPropagation(); onSelectElement("el-buttons"); }}
+                  className="rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors"
+                  style={{
+                    backgroundColor: elementOverrides["el-buttons"]?.background ?? activeTokens.cta.hex,
+                    color: elementOverrides["el-buttons"]?.text ?? activeTokens.ctaText.hex,
+                  }}
+                >
+                  {analysis.extraction.content.ctaLabels[0] ?? "Get Started"}
+                </button>
+              </nav>
+            </header>
+
+            {/* Simulated Hero */}
+            <section
+              onClick={() => onSelectElement("el-hero")}
+              className="cursor-pointer space-y-3 px-6 py-7 transition-colors"
+              style={{
+                background: elementOverrides["el-hero"]?.gradient,
+                backgroundColor: elementOverrides["el-hero"]?.background ?? activeTokens.background.hex,
+              }}
+            >
+              <span
+                className="inline-block rounded-full border px-2.5 py-0.5 text-[10px] font-semibold"
+                style={{
+                  backgroundColor: activeTokens.elevatedSurface.hex,
+                  color: activeTokens.accent.hex,
+                  borderColor: activeTokens.border.hex,
+                }}
               >
-                {analysis.extraction.content.ctaLabels[0] ?? "Primary CTA"}
-              </button>
+                {analysis.brand.primaryIndustry.label}
+              </span>
+              <h2
+                onClick={(e) => { e.stopPropagation(); onSelectElement("el-headings"); }}
+                className="text-2xl font-semibold tracking-tight"
+                style={{ color: elementOverrides["el-headings"]?.text ?? activeTokens.headingText.hex }}
+              >
+                {analysis.extraction.content.headings[0] ?? analysis.extraction.content.title ?? analysis.extraction.hostname}
+              </h2>
+              <p className="max-w-xl text-xs leading-relaxed" style={{ color: activeTokens.bodyText.hex }}>
+                {analysis.extraction.content.metaDescription || analysis.recolorPreview.fidelityReason}
+              </p>
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={(e) => { e.stopPropagation(); onSelectElement("el-buttons"); }}
+                  className="rounded-lg px-4 py-2 text-xs font-semibold transition-colors"
+                  style={{
+                    backgroundColor: elementOverrides["el-buttons"]?.background ?? activeTokens.cta.hex,
+                    color: elementOverrides["el-buttons"]?.text ?? activeTokens.ctaText.hex,
+                  }}
+                >
+                  {analysis.extraction.content.ctaLabels[0] ?? "Primary Action"}
+                </button>
+                <span
+                  onClick={(e) => { e.stopPropagation(); onSelectElement("el-links"); }}
+                  className="rounded-lg border px-3.5 py-2 text-xs font-medium"
+                  style={{
+                    backgroundColor: activeTokens.surface.hex,
+                    color: elementOverrides["el-links"]?.text ?? activeTokens.primary.hex,
+                    borderColor: activeTokens.border.hex,
+                  }}
+                >
+                  Learn More
+                </span>
+              </div>
+            </section>
+
+            {/* Simulated Cards & Form */}
+            <div className="grid gap-4 px-6 pb-6 sm:grid-cols-3">
+              {[0, 1, 2].map((idx) => (
+                <div
+                  key={idx}
+                  onClick={() => onSelectElement("el-cards")}
+                  className="cursor-pointer rounded-xl border p-4 transition-colors"
+                  style={{
+                    backgroundColor: elementOverrides["el-cards"]?.background ?? activeTokens.surface.hex,
+                    borderColor: elementOverrides["el-cards"]?.border ?? activeTokens.border.hex,
+                  }}
+                >
+                  <h3 className="text-xs font-semibold" style={{ color: activeTokens.headingText.hex }}>
+                    {analysis.extraction.content.headings[idx + 1] ?? `Structured Section ${idx + 1}`}
+                  </h3>
+                  <p className="mt-1 text-[11px]" style={{ color: activeTokens.mutedText.hex }}>
+                    Live token surface, heading, body, and border hierarchy preview.
+                  </p>
+                </div>
+              ))}
             </div>
-            <h2 className="mt-6 text-2xl font-semibold" style={{ color: activeTokens.headingText.hex }}>
-              {analysis.extraction.content.headings[0] ?? analysis.extraction.content.title}
-            </h2>
-            <p className="mt-2 text-xs" style={{ color: activeTokens.mutedText.hex }}>
-              {analysis.recolorPreview.fidelityReason}
-            </p>
+
+            <footer
+              onClick={() => onSelectElement("el-footer")}
+              className="flex cursor-pointer items-center justify-between border-t px-6 py-3 text-[11px] transition-colors"
+              style={{
+                backgroundColor: elementOverrides["el-footer"]?.background ?? activeTokens.surface.hex,
+                color: elementOverrides["el-footer"]?.text ?? activeTokens.mutedText.hex,
+                borderColor: activeTokens.border.hex,
+              }}
+            >
+              <span>{analysis.extraction.hostname} — Isolated Reconstructed Preview</span>
+              <span style={{ color: activeTokens.primary.hex }}>Accessibility {activePalette.accessibility.aaPassCount}/{activePalette.accessibility.totalChecks} AA</span>
+            </footer>
           </div>
         ) : viewMode === "side-by-side" ? (
           <div className="grid h-[560px] gap-3 lg:grid-cols-2">
@@ -445,7 +559,7 @@ export function LiveStudioCanvas({
               </div>
               <iframe
                 ref={activeIframeRef}
-                onLoad={syncActiveIframeStyles}
+                onLoad={handleActiveIframeLoad}
                 title="Active Studio Preview"
                 sandbox="allow-same-origin"
                 srcDoc={analysis.recolorPreview.sanitizedHtml}
@@ -478,7 +592,7 @@ export function LiveStudioCanvas({
             >
               <iframe
                 ref={activeIframeRef}
-                onLoad={syncActiveIframeStyles}
+                onLoad={handleActiveIframeLoad}
                 title="Active Studio Preview Split"
                 sandbox="allow-same-origin"
                 srcDoc={analysis.recolorPreview.sanitizedHtml}
@@ -521,7 +635,7 @@ export function LiveStudioCanvas({
             ) : (
               <iframe
                 ref={activeIframeRef}
-                onLoad={syncActiveIframeStyles}
+                onLoad={handleActiveIframeLoad}
                 title="Live Studio Website Canvas"
                 sandbox="allow-same-origin"
                 srcDoc={analysis.recolorPreview.sanitizedHtml}

@@ -324,17 +324,27 @@ function buildDynamicDirectionTitle(params: {
     params.polarity === "dark"
       ? params.chromaIntensity > 1.08
         ? "Luminous Dark"
-        : "Immersive Slate"
+        : "Nocturne Slate"
       : params.chromaIntensity < 0.82
         ? "Minimal"
         : params.chromaIntensity > 1.12
           ? "Expressive"
           : params.neutralTemp === "warm"
-            ? "Editorial Warm"
+            ? "Warm Editorial"
             : "Precision";
 
-  const shortIndustry = params.industryLabel.split(/[&,]/)[0].trim();
-  return `${mood} ${hueWord} (${shortIndustry})`;
+  const harmonyStyle: Record<HarmonyType, string> = {
+    "neutral-based": "Balance",
+    analogous: "Flow",
+    complementary: "Contrast",
+    "split-complementary": "Spectrum",
+    triadic: "Triad",
+    tetradic: "Prism",
+    monochromatic: "Scale",
+    custom: "Signature",
+  };
+
+  return `${mood} ${hueWord} ${harmonyStyle[params.harmony]}`;
 }
 
 /**

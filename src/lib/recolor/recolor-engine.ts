@@ -250,21 +250,33 @@ ${customVarLines}
 
 html, body {
   background-color: ${tokens.background.hex} !important;
+  background-image: none !important;
   color: ${tokens.bodyText.hex} !important;
 }
 
 header, nav, footer {
   background-color: ${tokens.surface.hex} !important;
+  background-image: none !important;
   color: ${tokens.bodyText.hex} !important;
   border-color: ${tokens.border.hex} !important;
 }
 
-main, section, article, aside {
+header a, nav a {
+  color: ${tokens.headingText.hex} !important;
+}
+
+main, section, article, aside, [class*="hero"], [class*="banner"] {
   border-color: ${tokens.border.hex} !important;
 }
 
-[class*="card"], [class*="panel"], [class*="box"], [class*="tile"], [class*="surface"], table, pre, code {
+main, [class*="hero"], [class*="banner"], [class*="wrapper"], [class*="container"] {
+  background-color: ${tokens.background.hex} !important;
+  background-image: none !important;
+}
+
+[class*="card"], [class*="panel"], [class*="box"], [class*="tile"], [class*="surface"], form, table, pre, code {
   background-color: ${tokens.surface.hex} !important;
+  background-image: none !important;
   border-color: ${tokens.border.hex} !important;
   color: ${tokens.bodyText.hex} !important;
 }
@@ -281,7 +293,7 @@ small, [class*="muted"], [class*="subtle"], [class*="caption"], [class*="meta"] 
   color: ${tokens.mutedText.hex} !important;
 }
 
-a:not([class*="btn"]):not([class*="button"]):not([role="button"]) {
+a:not([class*="btn"]):not([class*="button"]):not([role="button"]):not(nav a):not(header a) {
   color: ${tokens.primary.hex} !important;
 }
 
@@ -292,6 +304,7 @@ a[class*="btn"],
 a[class*="button"],
 a[class*="cta"] {
   background-color: ${tokens.cta.hex} !important;
+  background-image: none !important;
   color: ${tokens.ctaText.hex} !important;
   border-color: ${tokens.cta.hex} !important;
 }
@@ -303,8 +316,15 @@ a[class*="button"]:hover {
   background-color: ${tokens.ctaHover.hex} !important;
 }
 
+[class*="secondary"], [class*="outline"], [class*="ghost"] {
+  background-color: ${tokens.surface.hex} !important;
+  color: ${tokens.headingText.hex} !important;
+  border-color: ${tokens.border.hex} !important;
+}
+
 input, select, textarea {
   background-color: ${tokens.elevatedSurface.hex} !important;
+  background-image: none !important;
   color: ${tokens.bodyText.hex} !important;
   border-color: ${tokens.border.hex} !important;
 }
@@ -316,6 +336,7 @@ input, select, textarea {
 
 [class*="badge"], [class*="tag"], [class*="pill"], [class*="chip"] {
   background-color: ${tokens.elevatedSurface.hex} !important;
+  background-image: none !important;
   color: ${tokens.accent.hex} !important;
   border-color: ${tokens.border.hex} !important;
 }

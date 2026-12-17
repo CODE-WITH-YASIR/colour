@@ -49,6 +49,12 @@ export type StudioAction =
       hex: string;
       previousHex: string;
     }
+  | {
+      type: "SET_TOKEN_VALUES";
+      primaryRole: SemanticRoleKey;
+      updates: Partial<Record<SemanticRoleKey, string>>;
+      previousHex: string;
+    }
   | { type: "RESET_TOKEN_VALUE"; role: SemanticRoleKey; previousHex: string }
   | { type: "RESET_THEME" }
   | { type: "SELECT_DIRECTION"; directionId: string; polarity: "light" | "dark" }
@@ -243,6 +249,38 @@ export function studioReducer(
           newValue: upper,
         },
         upper
+      );
+    }
+
+    case "SET_TOKEN_VALUES": {
+      const normalizedEntries = Object.entries(action.updates).filter(
+        (entry): entry is [SemanticRoleKey, string] => typeof entry[1] === "string" && entry[1].length > 0
+      );
+      if (normalizedEntries.length === 0) return state;
+      const normalizedMap: Partial<Record<SemanticRoleKey, string>> = {};
+      for (const [k, v] of normalizedEntries) {
+        normalizedMap[k] = v.toUpperCase();
+      }
+      const primaryNew = normalizedMap[action.primaryRole] ?? normalizedEntries[0][1].toUpperCase();
+      const nextPresent: StudioEditableState = {
+        ...state.present,
+        tokenOverrides: {
+          ...state.present.tokenOverrides,
+          ...normalizedMap,
+        },
+      };
+      return recordTx(
+        state,
+        nextPresent,
+        {
+          targetType: "token",
+          targetId: action.primaryRole,
+          targetLabel: `--color-${action.primaryRole}`,
+          property: normalizedEntries.length > 1 ? "value + dependents" : "value",
+          previousValue: action.previousHex,
+          newValue: primaryNew,
+        },
+        primaryNew
       );
     }
 

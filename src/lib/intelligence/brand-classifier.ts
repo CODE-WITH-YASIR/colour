@@ -116,9 +116,9 @@ export function classifyBrandFromEvidence(
       evidence.push("Editorial serif typography pairing");
     }
     if (record.id === "technology" &&
-      visual.fonts.some((f) => /mono|jetbrains|fira|consolas|courier|geist|inter/i.test(f.family))) {
+      visual.fonts.some((f) => /mono|jetbrains|fira|consolas|courier|geist\s*mono/i.test(f.family))) {
       score += 1.0;
-      evidence.push("Technical geometric/monospace typography");
+      evidence.push("Technical monospace/code typography");
     }
     if (record.id === "government" && /\.(gov|mil|edu)(\.|$)/i.test(hostname)) {
       score += 4.0;
@@ -132,7 +132,9 @@ export function classifyBrandFromEvidence(
 
   scoredIndustries.sort((a, b) => b.score - a.score);
 
-  const top = scoredIndustries[0];
+  const hasSubstantiveCopy =
+    content.headings.length > 0 || content.ctaLabels.length > 0 || content.textExcerpt.trim().length >= 40;
+  const top = hasSubstantiveCopy ? scoredIndustries[0] : undefined;
   const totalTopScore = scoredIndustries.slice(0, 3).reduce((sum, s) => sum + s.score, 0) || 1;
 
   const primaryIndustry = top
@@ -149,7 +151,7 @@ export function classifyBrandFromEvidence(
         evidence: ["Limited domain-specific keywords extracted; using balanced multi-category baseline"],
       };
 
-  const secondaryIndustries = scoredIndustries
+  const secondaryIndustries = (hasSubstantiveCopy ? scoredIndustries : [])
     .slice(1, 3)
     .filter((item) => item.score >= Math.max(2.0, (top?.score ?? 0) * 0.45))
     .map((item) => ({

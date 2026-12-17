@@ -196,6 +196,10 @@ ${customTokenSection}
 ---
 
 ## 10. Component-by-Component Color Mapping (Including Manual Canvas Edits)
+- **Navigation & Header Bar:** Background \`${effectiveTokens.surface.hex}\`, Nav link text \`${effectiveTokens.headingText.hex}\`, Active indicator \`${effectiveTokens.primary.hex}\`, Bottom border \`${effectiveTokens.border.hex}\`
+- **Hero & Primary Feature Band:** Canvas background \`${effectiveTokens.background.hex}\`, Display heading \`${effectiveTokens.headingText.hex}\`, Subcopy \`${effectiveTokens.bodyText.hex}\`, Highlight badge \`${effectiveTokens.accent.hex}\`
+- **Cards, Panels & Form Inputs:** Card fill \`${effectiveTokens.surface.hex}\`, Input/Popover fill \`${effectiveTokens.elevatedSurface.hex}\`, Card/Input border \`${effectiveTokens.border.hex}\`, Helper/placeholder text \`${effectiveTokens.mutedText.hex}\`
+- **Links & Secondary Controls:** Link text \`${effectiveTokens.primary.hex}\`, Secondary outline border \`${effectiveTokens.border.hex}\`
 ${elementSection}
 
 ---
