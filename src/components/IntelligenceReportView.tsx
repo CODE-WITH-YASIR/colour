@@ -98,7 +98,7 @@ export function IntelligenceReportView({ analysis }: { analysis: WebsiteAnalysis
               className="font-mono text-[11px] uppercase tracking-wider"
               style={{ color: "var(--chroma-ink-muted)" }}
             >
-              Brand & Semantic Intelligence • {brand.reasoningMode}
+              Brand & Semantic Intelligence
             </span>
             <span
               className="rounded-full px-2.5 py-0.5 font-mono text-[11px] font-medium tabular-nums"

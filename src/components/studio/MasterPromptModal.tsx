@@ -58,7 +58,7 @@ export function MasterPromptModal({
             <div className="flex items-center gap-2">
               <Sparkles className="h-4 w-4" style={{ color: "var(--chroma-accent)" }} />
               <h2 className="text-sm font-semibold">
-                Import Design — Master AI Implementation Prompt
+                Generate Master Prompt — AI Implementation Specification
               </h2>
               <span
                 className="rounded px-2 py-0.5 font-mono text-[10px]"

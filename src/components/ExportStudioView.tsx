@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { Check, Copy, Download, FileText, Image as ImageIcon } from "lucide-react";
+import { Check, Code2, Copy, Download, FileText, Image as ImageIcon, Sparkles } from "lucide-react";
 import {
   downloadPalettePdfReport,
   downloadPngPaletteBoard,
@@ -19,14 +19,18 @@ import type {
   CustomTokenEntry,
   ElementOverride,
   RecommendedPalette,
+  SemanticRoleKey,
   WebsiteAnalysisResult,
 } from "@/types/chroma";
 
 interface Props {
   analysis: WebsiteAnalysisResult;
   palette: RecommendedPalette;
+  tokenOverrides?: Partial<Record<SemanticRoleKey, string>>;
   customTokens?: CustomTokenEntry[];
   elementOverrides?: Record<string, ElementOverride>;
+  onOpenMasterPrompt?: () => void;
+  onOpenCodeGenerator?: () => void;
 }
 
 type ExportFormat =
@@ -45,8 +49,11 @@ type ExportFormat =
 export function ExportStudioView({
   analysis,
   palette,
+  tokenOverrides = {},
   customTokens = [],
   elementOverrides = {},
+  onOpenMasterPrompt,
+  onOpenCodeGenerator,
 }: Props) {
   const [format, setFormat] = useState<ExportFormat>("css");
   const [useOklchCss, setUseOklchCss] = useState(false);
@@ -79,13 +86,13 @@ export function ExportStudioView({
         return buildMasterImplementationPrompt({
           analysis,
           palette,
-          tokenOverrides: {},
+          tokenOverrides,
           customTokens,
           elementOverrides,
           versionLabel: "Export Snapshot",
         });
     }
-  }, [format, palette, useOklchCss, customTokens, elementOverrides, analysis]);
+  }, [format, palette, tokenOverrides, useOklchCss, customTokens, elementOverrides, analysis]);
 
   const handleCopy = async () => {
     await navigator.clipboard.writeText(code);
@@ -158,6 +165,30 @@ export function ExportStudioView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {onOpenMasterPrompt && (
+            <button
+              type="button"
+              onClick={onOpenMasterPrompt}
+              className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold"
+              style={{ borderColor: "var(--chroma-accent)", color: "var(--chroma-accent)" }}
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>Generate Master Prompt</span>
+            </button>
+          )}
+
+          {onOpenCodeGenerator && (
+            <button
+              type="button"
+              onClick={onOpenCodeGenerator}
+              className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold"
+              style={{ borderColor: "var(--chroma-border-strong)" }}
+            >
+              <Code2 className="h-3.5 w-3.5" />
+              <span>Generate Code</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={handleCopy}

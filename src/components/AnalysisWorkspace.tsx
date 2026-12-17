@@ -20,12 +20,14 @@ import {
   createInitialStudioState,
   studioReducer,
 } from "@/lib/editor/studio-reducer";
+import { buildGeneratedCodePackage } from "@/lib/export/code-generator";
 import { buildMasterImplementationPrompt } from "@/lib/export/master-prompt";
 import { scorePalette } from "@/lib/recommendation/palette-ranker";
 import { AccessibilityReportView } from "./AccessibilityReportView";
 import { ExportStudioView } from "./ExportStudioView";
 import { IntelligenceReportView } from "./IntelligenceReportView";
 import { PaletteRecommendationsView } from "./PaletteRecommendationsView";
+import { CodeGeneratorModal } from "./studio/CodeGeneratorModal";
 import { DesignInspectorPanel } from "./studio/DesignInspectorPanel";
 import { ElementExplorerPanel } from "./studio/ElementExplorerPanel";
 import { HistoryTimelinePanel } from "./studio/HistoryTimelinePanel";
@@ -72,6 +74,8 @@ export function AnalysisWorkspace({
   const [savingState, setSavingState] = useState<"saved" | "saving" | "unsaved">("saved");
   const [projectId] = useState<string>(initialProject?.id ?? initialAnalysis.id);
   const [promptModalOpen, setPromptModalOpen] = useState(false);
+  const [codeModalOpen, setCodeModalOpen] = useState(false);
+  const [codeRegenNonce, setCodeRegenNonce] = useState(0);
   const [regenSeed, setRegenSeed] = useState(1);
   const [isRegeneratingAll, setIsRegeneratingAll] = useState(false);
 
@@ -341,8 +345,25 @@ export function AnalysisWorkspace({
       customTokens: studio.present.customTokens,
       elementOverrides: studio.present.elementOverrides,
       versionLabel,
+      baselineTokens: basePalette.tokens,
+      lockedRoles: basePalette.lockedRoles,
     });
-  }, [analysis, effectivePalette, studio]);
+  }, [analysis, effectivePalette, basePalette, studio]);
+
+  const generateCodePackage = useCallback(() => {
+    void codeRegenNonce;
+    const versionLabel =
+      studio.snapshots[0]?.name ??
+      `Live Draft (${studio.history.length} edit${studio.history.length === 1 ? "" : "s"})`;
+    return buildGeneratedCodePackage({
+      analysis,
+      palette: effectivePalette,
+      tokenOverrides: studio.present.tokenOverrides,
+      customTokens: studio.present.customTokens,
+      elementOverrides: studio.present.elementOverrides,
+      versionLabel,
+    });
+  }, [analysis, effectivePalette, studio, codeRegenNonce]);
 
   const tabs: Array<{ id: WorkspaceTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
     { id: "studio", label: "Live Studio Editor", icon: PenTool },
@@ -424,7 +445,21 @@ export function AnalysisWorkspace({
             style={{ backgroundColor: "var(--chroma-accent)" }}
           >
             <Sparkles className="h-3 w-3" />
-            <span>IMPORT DESIGN / AI PROMPT</span>
+            <span>Generate Master Prompt</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setCodeModalOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1 text-[11px] font-semibold transition-colors hover:opacity-90"
+            style={{
+              borderColor: "var(--chroma-border-strong)",
+              backgroundColor: "var(--chroma-surface)",
+              color: "var(--chroma-ink)",
+            }}
+          >
+            <Code2 className="h-3 w-3" />
+            <span>Generate Code</span>
           </button>
         </div>
       </div>
@@ -523,9 +558,13 @@ export function AnalysisWorkspace({
         <PaletteRecommendationsView
           palettes={analysis.palettes}
           alternativePalettes={analysis.alternativePalettes}
+          effectivePaletteOverride={effectivePalette}
           selectedId={studio.present.selectedDirectionId}
           useCounterpartTheme={studio.present.themePolarity !== basePalette.themePolarity}
           isRegeneratingAll={isRegeneratingAll}
+          tokenOverrides={studio.present.tokenOverrides}
+          recentColors={studio.recentColors}
+          favoriteColors={studio.favoriteColors}
           onToggleCounterpartTheme={() =>
             dispatch({
               type: "SET_THEME_POLARITY",
@@ -562,6 +601,14 @@ export function AnalysisWorkspace({
           }}
           onSavePalette={(p) => void handleSavePaletteLibrary(p)}
           onRegenerateAll={() => void handleRegenerateAllDirections()}
+          onEditToken={(role, hex, previousHex) =>
+            dispatch({ type: "SET_TOKEN_VALUE", role, hex, previousHex })
+          }
+          onResetToken={(role, previousHex) =>
+            dispatch({ type: "RESET_TOKEN_VALUE", role, previousHex })
+          }
+          onToggleLock={handleToggleLock}
+          onToggleFavorite={(hex) => dispatch({ type: "TOGGLE_FAVORITE_COLOR", hex })}
         />
       )}
 
@@ -624,8 +671,11 @@ export function AnalysisWorkspace({
         <ExportStudioView
           analysis={analysis}
           palette={effectivePalette}
+          tokenOverrides={studio.present.tokenOverrides}
           customTokens={studio.present.customTokens}
           elementOverrides={studio.present.elementOverrides}
+          onOpenMasterPrompt={() => setPromptModalOpen(true)}
+          onOpenCodeGenerator={() => setCodeModalOpen(true)}
         />
       )}
 
@@ -635,6 +685,13 @@ export function AnalysisWorkspace({
         versionLabel={studio.snapshots[0]?.name ?? `Live Studio (${studio.history.length} edits)`}
         onClose={() => setPromptModalOpen(false)}
         onRegenerate={generateMasterPromptText}
+      />
+
+      <CodeGeneratorModal
+        open={codeModalOpen}
+        pkg={codeModalOpen ? generateCodePackage() : null}
+        onClose={() => setCodeModalOpen(false)}
+        onRegenerate={() => setCodeRegenNonce((n) => n + 1)}
       />
     </div>
   );

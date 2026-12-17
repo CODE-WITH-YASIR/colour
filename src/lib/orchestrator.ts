@@ -85,11 +85,9 @@ export async function runUniversalAnalysisPipeline(
   );
   let brand = classifyBrandFromEvidence(extraction);
 
-  if (store.settings.reasoningMode === "auto") {
-    const llmOutcome = await enrichBrandIntelligenceWithLlm(extraction, brand);
-    if (llmOutcome.patch) {
-      brand = { ...brand, ...llmOutcome.patch };
-    }
+  const llmOutcome = await enrichBrandIntelligenceWithLlm(extraction, brand);
+  if (llmOutcome.patch) {
+    brand = { ...brand, ...llmOutcome.patch };
   }
 
   emit(

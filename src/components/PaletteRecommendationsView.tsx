@@ -5,27 +5,41 @@ import {
   Bookmark,
   Check,
   Copy,
+  Lock,
   Moon,
   RefreshCw,
+  RotateCcw,
   ShieldCheck,
   ShieldAlert,
+  SlidersHorizontal,
   Sun,
   ThumbsDown,
   ThumbsUp,
+  Unlock,
+  X,
 } from "lucide-react";
+import { AdvancedColorPicker } from "@/components/studio/AdvancedColorPicker";
 import type { RecommendedPalette, SemanticRoleKey } from "@/types/chroma";
 
 interface Props {
   palettes: RecommendedPalette[];
   alternativePalettes?: RecommendedPalette[];
+  effectivePaletteOverride?: RecommendedPalette;
   selectedId: string;
   useCounterpartTheme: boolean;
   isRegeneratingAll?: boolean;
+  tokenOverrides?: Partial<Record<SemanticRoleKey, string>>;
+  recentColors?: string[];
+  favoriteColors?: string[];
   onToggleCounterpartTheme: () => void;
   onSelect: (id: string) => void;
   onFeedback: (palette: RecommendedPalette, signal: "like" | "reject") => void;
   onSavePalette: (palette: RecommendedPalette) => void;
   onRegenerateAll?: () => void;
+  onEditToken?: (role: SemanticRoleKey, hex: string, previousHex: string) => void;
+  onResetToken?: (role: SemanticRoleKey, previousHex: string) => void;
+  onToggleLock?: (role: SemanticRoleKey) => void;
+  onToggleFavorite?: (hex: string) => void;
 }
 
 const PREVIEW_ROLES: Array<{ key: SemanticRoleKey; label: string }> = [
@@ -42,21 +56,35 @@ const PREVIEW_ROLES: Array<{ key: SemanticRoleKey; label: string }> = [
 export function PaletteRecommendationsView({
   palettes,
   alternativePalettes = [],
+  effectivePaletteOverride,
   selectedId,
   useCounterpartTheme,
   isRegeneratingAll = false,
+  tokenOverrides = {},
+  recentColors = [],
+  favoriteColors = [],
   onToggleCounterpartTheme,
   onSelect,
   onFeedback,
   onSavePalette,
   onRegenerateAll,
+  onEditToken,
+  onResetToken,
+  onToggleLock,
+  onToggleFavorite,
 }: Props) {
   const [copiedHex, setCopiedHex] = useState<string | null>(null);
   const [savedToastId, setSavedToastId] = useState<string | null>(null);
   const [showAlternatives, setShowAlternatives] = useState(false);
+  const [editingRole, setEditingRole] = useState<SemanticRoleKey | null>(null);
 
-  const activePalette = palettes.find((p) => p.id === selectedId) ?? palettes[0];
-  if (!activePalette) return null;
+  const baseSelected = palettes.find((p) => p.id === selectedId) ?? palettes[0];
+  if (!baseSelected) return null;
+
+  const activePalette =
+    effectivePaletteOverride && effectivePaletteOverride.id === baseSelected.id
+      ? effectivePaletteOverride
+      : baseSelected;
 
   const activeTokens = useCounterpartTheme
     ? activePalette.counterpartTokens
@@ -328,39 +356,157 @@ export function PaletteRecommendationsView({
             {activePalette.suitabilityExplanation}
           </p>
 
-          {/* Swatches Grid with 1-Click HEX Copy */}
+          {/* Swatches Grid with Interactive Color Picker + 1-Click Copy + Lock */}
           <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
             {PREVIEW_ROLES.map(({ key, label }) => {
               const token = activeTokens[key];
+              const isLocked = activePalette.lockedRoles.includes(key);
+              const isEdited = Boolean(tokenOverrides[key]);
+              const isEditingThis = editingRole === key;
               return (
-                <button
+                <div
                   key={key}
-                  type="button"
-                  onClick={() => copyHex(token.hex)}
-                  className="chroma-card-subtle group flex flex-col overflow-hidden text-left transition-transform hover:-translate-y-0.5"
+                  className="chroma-card-subtle group flex flex-col overflow-hidden text-left transition-transform"
+                  style={{
+                    borderColor: isEditingThis ? "var(--chroma-accent)" : undefined,
+                    boxShadow: isEditingThis ? "0 0 0 1px var(--chroma-accent)" : undefined,
+                  }}
                 >
-                  <div
-                    className="h-14 w-full border-b"
+                  <button
+                    type="button"
+                    onClick={() => setEditingRole(isEditingThis ? null : key)}
+                    className="relative h-14 w-full border-b text-left"
                     style={{ backgroundColor: token.hex, borderColor: "var(--chroma-border)" }}
-                  />
+                    title={`Click to edit ${label} color`}
+                  >
+                    <span className="absolute bottom-1.5 right-1.5 inline-flex items-center gap-1 rounded bg-black/55 px-1.5 py-0.5 text-[9px] font-medium text-white opacity-0 transition-opacity group-hover:opacity-100">
+                      <SlidersHorizontal className="h-2.5 w-2.5" />
+                      Edit
+                    </span>
+                  </button>
                   <div className="p-2.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-medium">{label}</span>
-                      {copiedHex === token.hex ? (
-                        <Check className="h-3 w-3" style={{ color: "var(--chroma-success)" }} />
-                      ) : (
-                        <Copy className="h-3 w-3 opacity-0 transition-opacity group-hover:opacity-70" />
-                      )}
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[11px] font-medium">
+                        {label}
+                        {isEdited && (
+                          <span className="ml-1 font-mono text-[9px]" style={{ color: "var(--chroma-accent)" }}>
+                            • edited
+                          </span>
+                        )}
+                      </span>
+                      <div className="flex items-center gap-1">
+                        {onToggleLock && (
+                          <button
+                            type="button"
+                            onClick={() => onToggleLock(key)}
+                            aria-label={isLocked ? `Unlock ${label}` : `Lock ${label}`}
+                            className="rounded p-0.5 hover:bg-black/5"
+                            style={{ color: isLocked ? "var(--chroma-accent)" : "var(--chroma-ink-muted)" }}
+                          >
+                            {isLocked ? <Lock className="h-3 w-3" /> : <Unlock className="h-3 w-3" />}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => void copyHex(token.hex)}
+                          aria-label={`Copy ${token.hex}`}
+                          className="rounded p-0.5 hover:bg-black/5"
+                        >
+                          {copiedHex === token.hex ? (
+                            <Check className="h-3 w-3" style={{ color: "var(--chroma-success)" }} />
+                          ) : (
+                            <Copy className="h-3 w-3 opacity-70" />
+                          )}
+                        </button>
+                      </div>
                     </div>
-                    <p className="mt-0.5 font-mono text-xs font-semibold">{token.hex}</p>
+                    <button
+                      type="button"
+                      onClick={() => setEditingRole(isEditingThis ? null : key)}
+                      className="mt-0.5 block w-full text-left font-mono text-xs font-semibold hover:underline"
+                    >
+                      {token.hex}
+                    </button>
                     <p className="font-mono text-[10px]" style={{ color: "var(--chroma-ink-muted)" }}>
                       L{Math.round(token.oklch.l * 100)} C{token.oklch.c.toFixed(2)} H{Math.round(token.oklch.h)}
                     </p>
                   </div>
-                </button>
+                </div>
               );
             })}
           </div>
+
+          {editingRole && onEditToken && (
+            <div
+              className="mt-4 rounded-xl border p-4"
+              style={{
+                borderColor: "var(--chroma-accent)",
+                backgroundColor: "var(--chroma-surface-subtle)",
+              }}
+            >
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="font-mono text-[10px] uppercase tracking-wider" style={{ color: "var(--chroma-accent)" }}>
+                    Editing Semantic Role
+                  </span>
+                  <h4 className="text-sm font-semibold">
+                    {PREVIEW_ROLES.find((r) => r.key === editingRole)?.label ?? editingRole} (
+                    {activeTokens[editingRole].hex})
+                  </h4>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {onToggleLock && (
+                    <button
+                      type="button"
+                      onClick={() => onToggleLock(editingRole)}
+                      className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs"
+                      style={{ borderColor: "var(--chroma-border)" }}
+                    >
+                      {activePalette.lockedRoles.includes(editingRole) ? (
+                        <>
+                          <Lock className="h-3 w-3" />
+                          <span>Locked</span>
+                        </>
+                      ) : (
+                        <>
+                          <Unlock className="h-3 w-3" />
+                          <span>Lock Role</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                  {onResetToken && tokenOverrides[editingRole] && (
+                    <button
+                      type="button"
+                      onClick={() => onResetToken(editingRole, activeTokens[editingRole].hex)}
+                      className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs"
+                      style={{ borderColor: "var(--chroma-border)" }}
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      <span>Reset</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setEditingRole(null)}
+                    aria-label="Close swatch editor"
+                    className="rounded-lg border p-1"
+                    style={{ borderColor: "var(--chroma-border)" }}
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              <AdvancedColorPicker
+                value={activeTokens[editingRole].hex}
+                recentColors={recentColors}
+                favoriteColors={favoriteColors}
+                onChange={(hex) => onEditToken(editingRole, hex, activeTokens[editingRole].hex)}
+                onToggleFavorite={onToggleFavorite}
+              />
+            </div>
+          )}
 
           {/* Design Reasoning & Extended Tokens */}
           {activePalette.designReasoning && (

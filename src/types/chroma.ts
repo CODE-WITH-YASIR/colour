@@ -634,7 +634,7 @@ export interface AnalysisProgressEvent {
 }
 
 export interface UserSettings {
-  reasoningMode: "auto" | "deterministic-hybrid";
+  reasoningMode?: "auto" | "deterministic-hybrid";
   preferredWeights: ScoringWeights;
   defaultThemePolarity: "auto" | "light" | "dark";
   enforceStrictWcagAA: boolean;
