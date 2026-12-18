@@ -40,25 +40,32 @@ export function sanitizeExtractedText(raw: string, maxChars = 2400): string {
     .slice(0, maxChars);
 }
 
-function detectProtectionScreen(
+export function detectProtectionScreen(
   title: string,
   bodyText: string,
-  httpStatus: number
+  httpStatus: number,
+  hostname = ""
 ): {
   status: ExtractedWebsiteEvidence["status"];
   message: string;
 } | null {
   const combined = `${title} ${bodyText.slice(0, 600)}`.toLowerCase();
+  const isRestrictedCommerce = /(?:amazon\.|flipkart\.)/i.test(hostname);
+
   if (
     httpStatus === 403 ||
     httpStatus === 429 ||
-    /attention required! \| cloudflare|just a moment\.\.\.|verify you are human|captcha|access denied|bot protection/i.test(
+    httpStatus === 503 && isRestrictedCommerce ||
+    /attention required! \| cloudflare|just a moment\.\.\.|verify you are human|captcha|access denied|bot protection|robot check/i.test(
       combined
     )
   ) {
+    const commerceHint = isRestrictedCommerce
+      ? " Marketplace storefronts enforce anti-automation terms (and official product feeds like Amazon Creators API do not render visual storefront HTML). Upload a screenshot, HTML/CSS file, or ZIP export to redesign this storefront safely without bypassing restrictions."
+      : "";
     return {
       status: "blocked",
-      message: `Target site returned protection or rate-limit challenge (HTTP ${httpStatus}). Partial metadata only — no unverified claims generated.`,
+      message: `Target site returned protection or rate-limit challenge (HTTP ${httpStatus}). Partial metadata only — no unverified claims generated.${commerceHint}`,
     };
   }
   if (
@@ -295,6 +302,7 @@ function buildEvidenceFromBrowserPayload(
       svgCount: payload.svgCount,
       responsiveViewportChecked: true,
       mobileOverflowDetected: payload.mobileOverflowDetected,
+      ecommerce: payload.ecommerce,
     },
     content: {
       title: sanitizeExtractedText(payload.title, 200),
@@ -427,7 +435,8 @@ async function analyzeWithHttpFallback(
     120
   );
   const bodyText = sanitizeExtractedText($("body").text(), 2400);
-  const protection = detectProtectionScreen(title, bodyText, res.status);
+  const parsedHostname = new URL(res.finalUrl).hostname;
+  const protection = detectProtectionScreen(title, bodyText, res.status, parsedHostname);
 
   // Gather inline <style> + style="" attributes + linked CSS stylesheets safely
   const inlineCssParts: string[] = [$("style").text()];
@@ -555,6 +564,17 @@ async function analyzeWithHttpFallback(
       cardCount: $("[class*='card'], article, [class*='panel']").length,
       imageCount: $("img").length,
       svgCount: $("svg").length,
+      ecommerce: {
+        hasAnnouncementBar: $('[class*="announcement"], [class*="promo-bar"], [id*="announcement"]').length > 0,
+        searchBarCount: $('input[type="search"], [role="search"], input[placeholder*="search" i]').length,
+        productCardCount: $('[class*="product-card"], [class*="product_card"], [data-asin], [data-component-type*="product"], [class*="product-item"]').length,
+        priceCount: $('[class*="price"], [data-testid*="price"]').length,
+        ratingCount: $('[class*="rating"], [class*="stars"], [aria-label*="out of 5" i]').length,
+        discountBadgeCount: $('[class*="discount"], [class*="sale-badge"], [class*="offer-badge"]').length,
+        addToCartCount: $('button, a[class*="btn"], input[type="submit"]')
+          .filter((_, el) => /add to cart|add to bag|buy now/i.test($(el).text() || $(el).attr("value") || ""))
+          .length,
+      },
       responsiveViewportChecked: false,
       mobileOverflowDetected: false,
     },

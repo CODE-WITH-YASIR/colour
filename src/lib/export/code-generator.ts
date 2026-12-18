@@ -8,6 +8,7 @@ import {
 import type {
   CustomTokenEntry,
   ElementOverride,
+  ElementStyleProps,
   RecommendedPalette,
   SemanticRoleKey,
   SemanticTokenSet,
@@ -62,35 +63,99 @@ function buildEffectivePaletteSnapshot(
   };
 }
 
+function sanitizeExportCssValue(val: string | number | undefined): string {
+  if (val === undefined || val === null) return "";
+  return String(val)
+    .replace(/<\/style/gi, "")
+    .replace(/expression\s*\(/gi, "")
+    .replace(/javascript\s*:/gi, "")
+    .replace(/[;{}]/g, " ")
+    .trim();
+}
+
+function collectExportStyleDeclarations(props: ElementStyleProps): string[] {
+  const decls: string[] = [];
+  if (props.background) decls.push(`  background-color: ${sanitizeExportCssValue(props.background)};`);
+  if (props.text) decls.push(`  color: ${sanitizeExportCssValue(props.text)};`);
+  if (props.border) decls.push(`  border-color: ${sanitizeExportCssValue(props.border)};`);
+  if (props.gradient) decls.push(`  background-image: ${sanitizeExportCssValue(props.gradient)};`);
+  if (typeof props.opacity === "number") decls.push(`  opacity: ${props.opacity};`);
+  if (props.fontFamily) decls.push(`  font-family: ${sanitizeExportCssValue(props.fontFamily)};`);
+  if (props.fontSize) decls.push(`  font-size: ${sanitizeExportCssValue(props.fontSize)};`);
+  if (props.fontWeight) decls.push(`  font-weight: ${sanitizeExportCssValue(props.fontWeight)};`);
+  if (props.lineHeight) decls.push(`  line-height: ${sanitizeExportCssValue(props.lineHeight)};`);
+  if (props.letterSpacing) decls.push(`  letter-spacing: ${sanitizeExportCssValue(props.letterSpacing)};`);
+  if (props.textAlign) decls.push(`  text-align: ${sanitizeExportCssValue(props.textAlign)};`);
+  if (props.textDecoration) decls.push(`  text-decoration: ${sanitizeExportCssValue(props.textDecoration)};`);
+  if (props.width) decls.push(`  width: ${sanitizeExportCssValue(props.width)};`);
+  if (props.height) decls.push(`  height: ${sanitizeExportCssValue(props.height)};`);
+  if (props.padding) decls.push(`  padding: ${sanitizeExportCssValue(props.padding)};`);
+  if (props.margin) decls.push(`  margin: ${sanitizeExportCssValue(props.margin)};`);
+  if (props.gap) decls.push(`  gap: ${sanitizeExportCssValue(props.gap)};`);
+  if (props.display) decls.push(`  display: ${sanitizeExportCssValue(props.display)};`);
+  if (props.justifyContent) decls.push(`  justify-content: ${sanitizeExportCssValue(props.justifyContent)};`);
+  if (props.alignItems) decls.push(`  align-items: ${sanitizeExportCssValue(props.alignItems)};`);
+  if (props.position) decls.push(`  position: ${sanitizeExportCssValue(props.position)};`);
+  if (props.borderRadius) decls.push(`  border-radius: ${sanitizeExportCssValue(props.borderRadius)};`);
+  if (props.boxShadow) decls.push(`  box-shadow: ${sanitizeExportCssValue(props.boxShadow)};`);
+  if (props.filter) decls.push(`  filter: ${sanitizeExportCssValue(props.filter)};`);
+  if (props.objectFit) decls.push(`  object-fit: ${sanitizeExportCssValue(props.objectFit)};`);
+  if (props.transitionDuration) {
+    decls.push(`  transition-duration: ${sanitizeExportCssValue(props.transitionDuration)};`);
+  }
+  if (props.transitionTiming) {
+    decls.push(`  transition-timing-function: ${sanitizeExportCssValue(props.transitionTiming)};`);
+  }
+  if (props.animationDuration) {
+    decls.push(`  animation-duration: ${sanitizeExportCssValue(props.animationDuration)};`);
+  }
+  if (props.animationDelay) {
+    decls.push(`  animation-delay: ${sanitizeExportCssValue(props.animationDelay)};`);
+  }
+  return decls;
+}
+
 function buildElementOverrideCss(elementOverrides: Record<string, ElementOverride>): string {
   const entries = Object.values(elementOverrides);
   if (entries.length === 0) return "";
 
-  const rules = entries
-    .map((el) => {
-      const decls: string[] = [];
-      if (el.background) decls.push(`  background-color: ${el.background};`);
-      if (el.text) decls.push(`  color: ${el.text};`);
-      if (el.border) decls.push(`  border-color: ${el.border};`);
-      if (el.gradient) decls.push(`  background-image: ${el.gradient};`);
-      if (typeof el.opacity === "number") decls.push(`  opacity: ${el.opacity};`);
-      if (decls.length === 0) return "";
-      const baseRule = `${el.selector} {\n${decls.join("\n")}\n}`;
-      const interactiveRules: string[] = [];
-      if (el.hover) {
-        interactiveRules.push(`${el.selector}:hover {\n  background-color: ${el.hover};\n}`);
-      }
-      if (el.focus) {
-        interactiveRules.push(
-          `${el.selector}:focus-visible {\n  outline: 2px solid ${el.focus};\n  outline-offset: 2px;\n}`
-        );
-      }
-      return [baseRule, ...interactiveRules].join("\n\n");
-    })
-    .filter(Boolean);
+  const rules: string[] = [];
+  const tabletRules: string[] = [];
+  const mobileRules: string[] = [];
+
+  for (const el of entries) {
+    const decls = collectExportStyleDeclarations(el);
+    if (el.hidden) decls.push("  display: none;");
+    if (decls.length > 0) {
+      rules.push(`${el.selector} {\n${decls.join("\n")}\n}`);
+    }
+    if (el.hover) {
+      rules.push(`${el.selector}:hover {\n  background-color: ${sanitizeExportCssValue(el.hover)};\n}`);
+    }
+    if (el.focus) {
+      rules.push(
+        `${el.selector}:focus-visible {\n  outline: 2px solid ${sanitizeExportCssValue(el.focus)};\n  outline-offset: 2px;\n}`
+      );
+    }
+    if (el.tablet) {
+      const tDecls = collectExportStyleDeclarations(el.tablet);
+      if (tDecls.length > 0) tabletRules.push(`  ${el.selector} {\n  ${tDecls.join("\n  ")}\n  }`);
+    }
+    if (el.mobile) {
+      const mDecls = collectExportStyleDeclarations(el.mobile);
+      if (mDecls.length > 0) mobileRules.push(`  ${el.selector} {\n  ${mDecls.join("\n  ")}\n  }`);
+    }
+  }
+
+  if (tabletRules.length > 0) {
+    rules.push(`@media (max-width: 1024px) {\n${tabletRules.join("\n")}\n}`);
+  }
+  if (mobileRules.length > 0) {
+    rules.push(`@media (max-width: 640px) {\n${mobileRules.join("\n")}\n}`);
+  }
 
   if (rules.length === 0) return "";
-  return `\n/* Studio Component-Level Color Overrides */\n${rules.join("\n\n")}\n`;
+  return `\n/* Studio Component-Level Color, Typography, Layout, Motion & Responsive Overrides */\n${rules.join("\n\n")}\n`;
 }
 
 function buildReactThemeModule(
@@ -348,6 +413,23 @@ ${targetFilesList}
 - Heading Text: \`${effectivePalette.tokens.headingText.hex}\`
 - Body Text: \`${effectivePalette.tokens.bodyText.hex}\`
 - Primary CTA: \`${effectivePalette.tokens.cta.hex}\` (hover \`${effectivePalette.tokens.ctaHover.hex}\`, text \`${effectivePalette.tokens.ctaText.hex}\`)
+${
+  Object.values(elementOverrides).some((e) => e.textContent || e.imageSrc || e.hidden)
+    ? `\n## Content, Media & Visibility Overrides\n${Object.values(elementOverrides)
+        .filter((e) => e.textContent || e.imageSrc || e.hidden)
+        .map((e) =>
+          [
+            `- **${e.label}** (\`${e.selector}\`):`,
+            e.textContent ? `textContent=${JSON.stringify(e.textContent)}` : "",
+            e.imageSrc ? `imageSrc=${JSON.stringify(e.imageSrc)}` : "",
+            e.hidden ? "hidden=true" : "",
+          ]
+            .filter(Boolean)
+            .join(" ")
+        )
+        .join("\n")}\n`
+    : ""
+}
 `,
   });
 

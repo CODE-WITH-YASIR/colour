@@ -90,62 +90,102 @@ export async function readStore(): Promise<ChromaStoreData> {
   }
 }
 
+let storeQueue: Promise<void> = Promise.resolve();
+
+function withStoreLock<T>(fn: () => Promise<T>): Promise<T> {
+  const next = storeQueue.then(fn, fn);
+  storeQueue = next.then(
+    () => undefined,
+    () => undefined
+  );
+  return next;
+}
+
 export async function writeStore(data: ChromaStoreData): Promise<void> {
   await fs.mkdir(DATA_DIR, { recursive: true });
-  const tempPath = `${STORE_PATH}.tmp`;
-  await fs.writeFile(tempPath, JSON.stringify(data, null, 2), "utf8");
-  await fs.rename(tempPath, STORE_PATH);
+  const serialized = JSON.stringify(data, null, 2);
+  const tempPath = `${STORE_PATH}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}.tmp`;
+  await fs.writeFile(tempPath, serialized, "utf8");
+  try {
+    let renamed = false;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        await fs.rename(tempPath, STORE_PATH);
+        renamed = true;
+        break;
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException)?.code;
+        if (attempt < 2 && (code === "EPERM" || code === "EBUSY" || code === "EACCES")) {
+          await new Promise((r) => setTimeout(r, 30 * (attempt + 1)));
+          continue;
+        }
+        if (code === "EPERM" || code === "EBUSY" || code === "EACCES") {
+          await fs.writeFile(STORE_PATH, serialized, "utf8");
+          renamed = true;
+          break;
+        }
+        throw err;
+      }
+    }
+    if (!renamed) {
+      await fs.writeFile(STORE_PATH, serialized, "utf8");
+    }
+  } finally {
+    await fs.rm(tempPath, { force: true }).catch(() => undefined);
+  }
 }
 
 export async function saveAnalysisRecord(result: WebsiteAnalysisResult): Promise<void> {
-  const store = await readStore();
-  const compactResult: WebsiteAnalysisResult = {
-    ...result,
-    extraction: {
-      ...result.extraction,
-      visual: {
-        ...result.extraction.visual,
-        desktopScreenshotDataUrl: result.extraction.visual.desktopScreenshotDataUrl,
-        mobileScreenshotDataUrl: undefined,
+  return withStoreLock(async () => {
+    const store = await readStore();
+    const compactResult: WebsiteAnalysisResult = {
+      ...result,
+      extraction: {
+        ...result.extraction,
+        visual: {
+          ...result.extraction.visual,
+          desktopScreenshotDataUrl: result.extraction.visual.desktopScreenshotDataUrl,
+          mobileScreenshotDataUrl: undefined,
+        },
       },
-    },
-  };
-  store.analyses = [
-    compactResult,
-    ...store.analyses.filter((a) => a.id !== result.id),
-  ].slice(0, 25);
-  await writeStore(store);
+    };
+    store.analyses = [
+      compactResult,
+      ...store.analyses.filter((a) => a.id !== result.id),
+    ].slice(0, 25);
+    await writeStore(store);
+  });
 }
 
 export async function upsertWorkspaceProject(project: WorkspaceProject): Promise<WorkspaceProject> {
-  const store = await readStore();
-  // Persist large sanitized HTML & screenshot blobs in dedicated object-style artefact storage
-  // so main project state stays compact and fast on query/list operations.
   await saveCaptureArtefact(project.id, {
     sanitizedHtml: project.analysis.recolorPreview.sanitizedHtml,
     desktopScreenshotDataUrl: project.analysis.extraction.visual.desktopScreenshotDataUrl,
   });
 
-  const compactProject: WorkspaceProject = {
-    ...project,
-    updatedAt: new Date().toISOString(),
-    analysis: {
-      ...project.analysis,
-      extraction: {
-        ...project.analysis.extraction,
-        visual: {
-          ...project.analysis.extraction.visual,
-          mobileScreenshotDataUrl: undefined,
+  return withStoreLock(async () => {
+    const store = await readStore();
+    const compactProject: WorkspaceProject = {
+      ...project,
+      updatedAt: new Date().toISOString(),
+      analysis: {
+        ...project.analysis,
+        extraction: {
+          ...project.analysis.extraction,
+          visual: {
+            ...project.analysis.extraction.visual,
+            mobileScreenshotDataUrl: undefined,
+          },
         },
       },
-    },
-  };
-  store.projects = [
-    compactProject,
-    ...store.projects.filter((p) => p.id !== project.id),
-  ].slice(0, 25);
-  await writeStore(store);
-  return compactProject;
+    };
+    store.projects = [
+      compactProject,
+      ...store.projects.filter((p) => p.id !== project.id),
+    ].slice(0, 25);
+    await writeStore(store);
+    return compactProject;
+  });
 }
 
 export async function getWorkspaceProject(id: string): Promise<WorkspaceProject | null> {
@@ -178,39 +218,49 @@ export async function getWorkspaceProject(id: string): Promise<WorkspaceProject 
 }
 
 export async function deleteWorkspaceProject(id: string): Promise<WorkspaceProject[]> {
-  const store = await readStore();
-  store.projects = store.projects.filter((p) => p.id !== id);
-  await writeStore(store);
-  return store.projects;
+  return withStoreLock(async () => {
+    const store = await readStore();
+    store.projects = store.projects.filter((p) => p.id !== id);
+    await writeStore(store);
+    return store.projects;
+  });
 }
 
 export async function savePaletteEntry(entry: SavedPaletteEntry): Promise<SavedPaletteEntry[]> {
-  const store = await readStore();
-  store.savedPalettes = [
-    entry,
-    ...store.savedPalettes.filter((p) => p.id !== entry.id),
-  ].slice(0, 60);
-  await writeStore(store);
-  return store.savedPalettes;
+  return withStoreLock(async () => {
+    const store = await readStore();
+    store.savedPalettes = [
+      entry,
+      ...store.savedPalettes.filter((p) => p.id !== entry.id),
+    ].slice(0, 60);
+    await writeStore(store);
+    return store.savedPalettes;
+  });
 }
 
 export async function deleteSavedPalette(id: string): Promise<SavedPaletteEntry[]> {
-  const store = await readStore();
-  store.savedPalettes = store.savedPalettes.filter((p) => p.id !== id);
-  await writeStore(store);
-  return store.savedPalettes;
+  return withStoreLock(async () => {
+    const store = await readStore();
+    store.savedPalettes = store.savedPalettes.filter((p) => p.id !== id);
+    await writeStore(store);
+    return store.savedPalettes;
+  });
 }
 
 export async function recordFeedbackEvent(event: FeedbackEvent): Promise<FeedbackEvent[]> {
-  const store = await readStore();
-  store.feedback = [event, ...store.feedback].slice(0, 200);
-  await writeStore(store);
-  return store.feedback;
+  return withStoreLock(async () => {
+    const store = await readStore();
+    store.feedback = [event, ...store.feedback].slice(0, 200);
+    await writeStore(store);
+    return store.feedback;
+  });
 }
 
 export async function updateSettings(next: Partial<UserSettings>): Promise<UserSettings> {
-  const store = await readStore();
-  store.settings = { ...store.settings, ...next };
-  await writeStore(store);
-  return store.settings;
+  return withStoreLock(async () => {
+    const store = await readStore();
+    store.settings = { ...store.settings, ...next };
+    await writeStore(store);
+    return store.settings;
+  });
 }

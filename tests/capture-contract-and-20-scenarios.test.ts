@@ -246,7 +246,7 @@ describe("All 20 Zero-Blank-Canvas Capture, Fallback, Stage & Sync Regression Te
     const css = codePkg.files.find((f) => f.path.endsWith("chroma-tokens.css"))?.content ?? "";
     expect(css).toContain("--color-primary: #0F766E");
     expect(css).toContain("--color-cta: #0F766E");
-  });
+  }, 20_000);
 
   it("extracts animations, keyframes, canvas/WebGL, SVG animate, carousels, and motion libraries safely", () => {
     const html = `

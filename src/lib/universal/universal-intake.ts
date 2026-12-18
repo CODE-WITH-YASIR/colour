@@ -1,3 +1,4 @@
+import * as cheerio from "cheerio";
 import { buildDiscoveredElementTree } from "@/lib/analyzer/element-tree";
 import {
   extractWebsiteEvidenceDetailed,
@@ -275,6 +276,41 @@ export async function processUniversalInputs(req: UniversalInputRequest): Promis
     });
   }
 
+  let htmlStats: Partial<ExtractedWebsiteEvidence["structure"]> | undefined;
+  if (rawHtml && rawHtml.trim().startsWith("<")) {
+    try {
+      const $html = cheerio.load(rawHtml);
+      htmlStats = {
+        domNodes: $html("*").length,
+        sectionsCount: Math.max(1, $html("section, main > div").length),
+        hasHeader: $html("header").length > 0,
+        hasNav: $html("nav").length > 0,
+        hasHero: $html("h1").length > 0,
+        hasFooter: $html("footer").length > 0,
+        navLinksCount: $html("nav a").length,
+        buttonCount: $html('button, [role="button"], input[type="submit"], a[class*="btn"], a[class*="cta"]').length,
+        formCount: $html("form").length,
+        cardCount: $html('[class*="card"], article, [class*="product-card"]').length,
+        imageCount: $html("img").length,
+        svgCount: $html("svg").length,
+        ecommerce: {
+          hasAnnouncementBar:
+            $html('[class*="announcement"], [class*="promo-bar"], [id*="announcement"]').length > 0,
+          searchBarCount: $html('input[type="search"], [role="search"], form[action*="search"]').length,
+          productCardCount: $html('[class*="product-card"], [class*="product-item"], [data-product-id]').length,
+          priceCount: $html('[class*="price"], [itemprop="price"], data[value]').length,
+          ratingCount: $html('[class*="rating"], [class*="stars"], [aria-label*="out of 5"]').length,
+          discountBadgeCount: $html('[class*="discount"], [class*="sale-badge"], [class*="badge-sale"]').length,
+          addToCartCount: $html("button, a").filter((_, el) =>
+            /add to cart|buy now|add to bag/i.test($html(el).text())
+          ).length,
+        },
+      };
+    } catch {
+      htmlStats = undefined;
+    }
+  }
+
   const synthExtraction: ExtractedWebsiteEvidence = {
     url: repositoryContext?.repoUrl ?? `upload://${primaryLabel}`,
     finalUrl: repositoryContext?.repoUrl ?? `upload://${primaryLabel}`,
@@ -287,20 +323,21 @@ export async function processUniversalInputs(req: UniversalInputRequest): Promis
         : "No supported inputs could be parsed.",
     captureMethod: "http-fallback",
     structure: {
-      domNodes: Math.max(48, (repositoryContext?.componentNames.length ?? 4) * 12),
-      sectionsCount: 3,
-      hasHeader: true,
-      hasNav: (repositoryContext?.pagesAndRoutes.length ?? 0) > 0,
-      hasHero: true,
-      hasFooter: true,
-      navLinksCount: repositoryContext?.pagesAndRoutes.length ?? 2,
-      buttonCount: 3,
-      formCount: 0,
-      cardCount: Math.max(2, repositoryContext?.componentNames.length ?? 2),
-      imageCount: parsedArtifacts.filter((p) => p.kind === "image").length,
-      svgCount: parsedArtifacts.filter((p) => p.kind === "svg").length,
+      domNodes: htmlStats?.domNodes ?? Math.max(48, (repositoryContext?.componentNames.length ?? 4) * 12),
+      sectionsCount: htmlStats?.sectionsCount ?? 3,
+      hasHeader: htmlStats?.hasHeader ?? true,
+      hasNav: htmlStats?.hasNav ?? (repositoryContext?.pagesAndRoutes.length ?? 0) > 0,
+      hasHero: htmlStats?.hasHero ?? true,
+      hasFooter: htmlStats?.hasFooter ?? true,
+      navLinksCount: htmlStats?.navLinksCount ?? repositoryContext?.pagesAndRoutes.length ?? 2,
+      buttonCount: htmlStats?.buttonCount ?? 3,
+      formCount: htmlStats?.formCount ?? 0,
+      cardCount: htmlStats?.cardCount ?? Math.max(2, repositoryContext?.componentNames.length ?? 2),
+      imageCount: htmlStats?.imageCount ?? parsedArtifacts.filter((p) => p.kind === "image").length,
+      svgCount: htmlStats?.svgCount ?? parsedArtifacts.filter((p) => p.kind === "svg").length,
       responsiveViewportChecked: false,
       mobileOverflowDetected: false,
+      ecommerce: htmlStats?.ecommerce,
     },
     content: {
       title: primaryLabel,

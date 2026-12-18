@@ -345,9 +345,16 @@ export interface ExtractedColorSample {
 
 export type ElementCategory =
   | "Website"
+  | "Announcement"
   | "Header"
   | "Navigation"
+  | "Search"
+  | "Categories"
   | "Hero"
+  | "Products"
+  | "Pricing"
+  | "Ratings"
+  | "Cart"
   | "Typography"
   | "Buttons"
   | "Links"
@@ -408,6 +415,15 @@ export interface ExtractedWebsiteEvidence {
     imageCount: number;
     svgCount: number;
     chartCount?: number;
+    ecommerce?: {
+      hasAnnouncementBar: boolean;
+      searchBarCount: number;
+      productCardCount: number;
+      priceCount: number;
+      ratingCount: number;
+      discountBadgeCount: number;
+      addToCartCount: number;
+    };
     responsiveViewportChecked: boolean;
     mobileOverflowDetected: boolean;
   };
@@ -520,10 +536,7 @@ export interface RecolorPreviewBundle {
   };
 }
 
-export interface ElementOverride {
-  elementId: string;
-  selector: string;
-  label: string;
+export interface ElementStyleProps {
   background?: string;
   text?: string;
   border?: string;
@@ -536,6 +549,46 @@ export interface ElementOverride {
   gradient?: string;
   svgFill?: string;
   svgStroke?: string;
+  // Typography & Copy
+  textContent?: string;
+  fontFamily?: string;
+  fontSize?: string;
+  fontWeight?: string;
+  lineHeight?: string;
+  letterSpacing?: string;
+  textAlign?: "left" | "center" | "right" | "justify";
+  textDecoration?: "none" | "underline" | "line-through";
+  // Layout & Spacing
+  width?: string;
+  height?: string;
+  padding?: string;
+  margin?: string;
+  gap?: string;
+  display?: string;
+  justifyContent?: string;
+  alignItems?: string;
+  position?: "static" | "relative" | "sticky";
+  // Appearance, Effects & Media
+  boxShadow?: string;
+  filter?: string;
+  imageSrc?: string;
+  objectFit?: "cover" | "contain" | "fill";
+  backdropOverlay?: string;
+  // Animation & Motion
+  transitionDuration?: string;
+  transitionTiming?: string;
+  animationDuration?: string;
+  animationDelay?: string;
+}
+
+export interface ElementOverride extends ElementStyleProps {
+  elementId: string;
+  selector: string;
+  label: string;
+  locked?: boolean;
+  hidden?: boolean;
+  tablet?: ElementStyleProps;
+  mobile?: ElementStyleProps;
 }
 
 export interface CustomTokenEntry {

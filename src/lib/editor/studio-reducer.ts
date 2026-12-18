@@ -3,9 +3,12 @@ import type {
   DesignSnapshot,
   EditHistoryEntry,
   ElementOverride,
+  ElementStyleProps,
   SemanticRoleKey,
   WorkspaceProject,
 } from "@/types/chroma";
+
+export type EditableElementProperty = keyof ElementStyleProps | "locked" | "hidden";
 
 export interface StudioEditableState {
   selectedDirectionId: string;
@@ -22,6 +25,7 @@ export interface StudioReducerState {
   history: EditHistoryEntry[];
   snapshots: DesignSnapshot[];
   selectedElementId: string;
+  selectedElementIds: string[];
   recentColors: string[];
   favoriteColors: string[];
   dirty: boolean;
@@ -33,16 +37,35 @@ export type StudioAction =
       elementId: string;
       selector: string;
       label: string;
-      property: keyof Omit<ElementOverride, "elementId" | "selector" | "label">;
-      value: string | number;
+      property: EditableElementProperty;
+      value: string | number | boolean;
+      viewport?: "desktop" | "tablet" | "mobile";
     }
   | {
       type: "RESET_ELEMENT_PROPERTY";
       elementId: string;
       label: string;
-      property: keyof Omit<ElementOverride, "elementId" | "selector" | "label">;
+      property: EditableElementProperty;
+      viewport?: "desktop" | "tablet" | "mobile";
     }
   | { type: "RESET_ELEMENT"; elementId: string; label: string }
+  | {
+      type: "TOGGLE_ELEMENT_LOCK";
+      elementId: string;
+      selector: string;
+      label: string;
+    }
+  | {
+      type: "TOGGLE_ELEMENT_VISIBILITY";
+      elementId: string;
+      selector: string;
+      label: string;
+    }
+  | {
+      type: "SELECT_ELEMENT";
+      elementId: string;
+      additive?: boolean;
+    }
   | {
       type: "SET_TOKEN_VALUE";
       role: SemanticRoleKey;
@@ -62,7 +85,6 @@ export type StudioAction =
   | { type: "ADD_CUSTOM_TOKEN"; token: CustomTokenEntry }
   | { type: "UPDATE_CUSTOM_TOKEN"; id: string; patch: Partial<CustomTokenEntry> }
   | { type: "DELETE_CUSTOM_TOKEN"; id: string }
-  | { type: "SELECT_ELEMENT"; elementId: string }
   | { type: "SAVE_SNAPSHOT"; name: string }
   | { type: "DUPLICATE_SNAPSHOT"; snapshotId: string }
   | { type: "RESTORE_SNAPSHOT"; snapshotId: string }
@@ -128,6 +150,7 @@ export function createInitialStudioState(
     history: [],
     snapshots: [],
     selectedElementId: defaultElementId,
+    selectedElementIds: [defaultElementId],
     recentColors: [],
     favoriteColors: [],
     dirty: false,
@@ -139,8 +162,75 @@ export function studioReducer(
   action: StudioAction
 ): StudioReducerState {
   switch (action.type) {
-    case "SELECT_ELEMENT":
-      return { ...state, selectedElementId: action.elementId };
+    case "SELECT_ELEMENT": {
+      if (action.additive) {
+        const exists = state.selectedElementIds.includes(action.elementId);
+        const nextIds = exists && state.selectedElementIds.length > 1
+          ? state.selectedElementIds.filter((id) => id !== action.elementId)
+          : exists
+            ? state.selectedElementIds
+            : [...state.selectedElementIds, action.elementId];
+        return {
+          ...state,
+          selectedElementId: action.elementId,
+          selectedElementIds: nextIds,
+        };
+      }
+      return {
+        ...state,
+        selectedElementId: action.elementId,
+        selectedElementIds: [action.elementId],
+      };
+    }
+
+    case "TOGGLE_ELEMENT_LOCK": {
+      const existing = state.present.elementOverrides[action.elementId] ?? {
+        elementId: action.elementId,
+        selector: action.selector,
+        label: action.label,
+      };
+      const nextLocked = !existing.locked;
+      const nextPresent: StudioEditableState = {
+        ...state.present,
+        elementOverrides: {
+          ...state.present.elementOverrides,
+          [action.elementId]: { ...existing, locked: nextLocked },
+        },
+      };
+      return recordTx(state, nextPresent, {
+        targetType: "element",
+        targetId: action.elementId,
+        targetLabel: action.label,
+        property: "locked",
+        previousValue: String(Boolean(existing.locked)),
+        newValue: String(nextLocked),
+      });
+    }
+
+    case "TOGGLE_ELEMENT_VISIBILITY": {
+      const existing = state.present.elementOverrides[action.elementId] ?? {
+        elementId: action.elementId,
+        selector: action.selector,
+        label: action.label,
+      };
+      if (existing.locked) return state;
+      const nextHidden = !existing.hidden;
+      const nextPresent: StudioEditableState = {
+        ...state.present,
+        elementOverrides: {
+          ...state.present.elementOverrides,
+          [action.elementId]: { ...existing, hidden: nextHidden },
+        },
+      };
+      return recordTx(state, nextPresent, {
+        targetType: "element",
+        targetId: action.elementId,
+        targetLabel: action.label,
+        property: "visibility",
+        previousValue: existing.hidden ? "hidden" : "visible",
+        newValue: nextHidden ? "hidden" : "visible",
+      });
+    }
 
     case "SET_ELEMENT_PROPERTY": {
       const existing = state.present.elementOverrides[action.elementId] ?? {
@@ -148,7 +238,44 @@ export function studioReducer(
         selector: action.selector,
         label: action.label,
       };
-      const prevVal = String(existing[action.property] ?? "inherited");
+      if (existing.locked && action.property !== "locked") return state;
+
+      const vp = action.viewport;
+      if ((vp === "tablet" || vp === "mobile") && action.property !== "locked" && action.property !== "hidden") {
+        const currentScope = existing[vp] ?? {};
+        const prevVal = String((currentScope as Record<string, unknown>)[action.property] ?? "inherited");
+        const nextVal = String(action.value);
+        if (prevVal === nextVal) return state;
+        const updatedOverride: ElementOverride = {
+          ...existing,
+          [vp]: {
+            ...currentScope,
+            [action.property]: action.value,
+          },
+        };
+        const nextPresent: StudioEditableState = {
+          ...state.present,
+          elementOverrides: {
+            ...state.present.elementOverrides,
+            [action.elementId]: updatedOverride,
+          },
+        };
+        return recordTx(
+          state,
+          nextPresent,
+          {
+            targetType: "element",
+            targetId: action.elementId,
+            targetLabel: `${action.label} (${vp})`,
+            property: `${vp}.${String(action.property)}`,
+            previousValue: prevVal,
+            newValue: nextVal,
+          },
+          typeof action.value === "string" || typeof action.value === "number" ? action.value : undefined
+        );
+      }
+
+      const prevVal = String((existing as unknown as Record<string, unknown>)[action.property] ?? "inherited");
       const nextVal = String(action.value);
       if (prevVal === nextVal) return state;
 
@@ -174,15 +301,44 @@ export function studioReducer(
           previousValue: prevVal,
           newValue: nextVal,
         },
-        action.value
+        typeof action.value === "string" || typeof action.value === "number" ? action.value : undefined
       );
     }
 
     case "RESET_ELEMENT_PROPERTY": {
       const existing = state.present.elementOverrides[action.elementId];
-      if (!existing || existing[action.property] === undefined) return state;
-      const prevVal = String(existing[action.property]);
-      const cloned = { ...existing };
+      if (!existing || existing.locked) return state;
+      const vp = action.viewport;
+      if ((vp === "tablet" || vp === "mobile") && action.property !== "locked" && action.property !== "hidden") {
+        const scoped = existing[vp] as Record<string, unknown> | undefined;
+        if (!scoped || scoped[action.property] === undefined) return state;
+        const prevVal = String(scoped[action.property]);
+        const clonedScope = { ...scoped };
+        delete clonedScope[action.property];
+        const cloned: Record<string, unknown> = {
+          ...existing,
+          [vp]: Object.keys(clonedScope).length > 0 ? clonedScope : undefined,
+        };
+        if (!cloned[vp]) delete cloned[vp];
+        const hasRemaining = Object.keys(cloned).some(
+          (k) => !["elementId", "selector", "label"].includes(k)
+        );
+        const nextOverrides = { ...state.present.elementOverrides };
+        if (hasRemaining) nextOverrides[action.elementId] = cloned as unknown as ElementOverride;
+        else delete nextOverrides[action.elementId];
+        return recordTx(state, { ...state.present, elementOverrides: nextOverrides }, {
+          targetType: "element",
+          targetId: action.elementId,
+          targetLabel: `${action.label} (${vp})`,
+          property: `${vp}.${String(action.property)}`,
+          previousValue: prevVal,
+          newValue: "reset",
+        });
+      }
+
+      if ((existing as unknown as Record<string, unknown>)[action.property] === undefined) return state;
+      const prevVal = String((existing as unknown as Record<string, unknown>)[action.property]);
+      const cloned: Record<string, unknown> = { ...existing };
       delete cloned[action.property];
 
       const hasRemaining = Object.keys(cloned).some(
@@ -190,7 +346,7 @@ export function studioReducer(
       );
       const nextOverrides = { ...state.present.elementOverrides };
       if (hasRemaining) {
-        nextOverrides[action.elementId] = cloned;
+        nextOverrides[action.elementId] = cloned as unknown as ElementOverride;
       } else {
         delete nextOverrides[action.elementId];
       }
@@ -534,6 +690,7 @@ export function studioReducer(
 
     case "HYDRATE_PROJECT": {
       const p = action.project;
+      const defaultElementId = p.analysis.extraction.elementTree?.[0]?.id ?? "el-header";
       return {
         present: {
           selectedDirectionId: p.selectedDirectionId,
@@ -546,7 +703,8 @@ export function studioReducer(
         future: [],
         history: p.history ?? [],
         snapshots: p.snapshots ?? [],
-        selectedElementId: p.analysis.extraction.elementTree?.[0]?.id ?? "el-header",
+        selectedElementId: defaultElementId,
+        selectedElementIds: [defaultElementId],
         recentColors: p.recentColors ?? [],
         favoriteColors: p.favoriteColors ?? [],
         dirty: false,

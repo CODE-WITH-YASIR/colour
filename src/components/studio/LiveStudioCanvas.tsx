@@ -17,7 +17,10 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import { buildRecolorOverrideCss } from "@/lib/recolor/recolor-engine";
+import {
+  applyDomContentAndMediaOverrides,
+  buildRecolorOverrideCss,
+} from "@/lib/recolor/recolor-engine";
 import type {
   CustomTokenEntry,
   DesignSnapshot,
@@ -60,13 +63,21 @@ function injectCssIntoDoc(doc: Document | null, styleId: string, css: string) {
 function mapDomNodeToElementId(target: HTMLElement): string {
   const direct = target.closest("[data-chroma-el]")?.getAttribute("data-chroma-el");
   if (direct) return direct;
+  const cls = String(target.className ?? "").toLowerCase();
   const tag = target.tagName.toLowerCase();
+  if (cls.includes("announcement") || cls.includes("promo-bar")) return "el-announcement";
+  if (cls.includes("product-card") || cls.includes("product-item") || target.hasAttribute("data-asin")) return "el-product-cards";
+  if (cls.includes("price")) return "el-pricing";
+  if (cls.includes("rating") || cls.includes("stars")) return "el-ratings";
+  if (cls.includes("add-to-cart")) return "el-cta-cart";
   if (tag === "header") return "el-header";
   if (tag === "footer") return "el-footer";
-  if (tag === "button" || tag === "input") return "el-buttons";
+  if (tag === "button" || (tag === "input" && (target as HTMLInputElement).type === "submit")) return "el-buttons";
+  if (tag === "input" && (target as HTMLInputElement).type === "search") return "el-search";
   if (tag === "a") return "el-links";
   if (/^h[1-6]$/.test(tag)) return "el-headings";
   if (tag === "p" || tag === "li") return "el-body-copy";
+  if (tag === "img") return "el-images";
   if (tag === "svg" || tag === "path") return "el-charts";
   return "el-website";
 }
@@ -139,6 +150,7 @@ export function LiveStudioCanvas({
     const doc = activeIframeRef.current?.contentDocument ?? null;
     if (!doc) return;
     injectCssIntoDoc(doc, "chroma-recolor-layer", activeOverrideCss);
+    applyDomContentAndMediaOverrides(doc, elementOverrides);
     const highlightCss = inspectMode
       ? `
         [data-chroma-hover="true"] {
@@ -153,7 +165,7 @@ export function LiveStudioCanvas({
       `
       : "";
     injectCssIntoDoc(doc, "chroma-inspector-highlight", highlightCss);
-  }, [activeOverrideCss, inspectMode, selectedElementId]);
+  }, [activeOverrideCss, elementOverrides, inspectMode, selectedElementId]);
 
   const [iframeLoadTick, setIframeLoadTick] = useState(0);
 
@@ -499,7 +511,7 @@ export function LiveStudioCanvas({
             </div>
           </div>
         ) : viewMode === "side-by-side" ? (
-          <div className="grid h-[560px] gap-3 lg:grid-cols-2">
+          <div className="grid h-[680px] gap-3 lg:grid-cols-2">
             <div className="flex flex-col overflow-hidden rounded-xl border bg-white" style={{ borderColor: "var(--chroma-border-strong)" }}>
               <div className="border-b px-3 py-1 font-mono text-[10px] text-slate-600">
                 Comparison: {compareTarget === "original" ? "Original Site" : compareTarget}
@@ -544,7 +556,7 @@ export function LiveStudioCanvas({
               <span>Active Design →</span>
             </div>
             <div
-              className="relative mx-auto h-[540px] overflow-hidden rounded-xl border bg-white"
+              className="relative mx-auto h-[660px] overflow-hidden rounded-xl border bg-white"
               style={{
                 width: viewportWidth,
                 maxWidth: "100%",
@@ -577,7 +589,7 @@ export function LiveStudioCanvas({
           </div>
         ) : (
           <div
-            className="mx-auto h-[560px] overflow-hidden rounded-xl border bg-white transition-all"
+            className="mx-auto h-[680px] overflow-hidden rounded-xl border bg-white transition-all"
             style={{
               width: viewportWidth,
               maxWidth: "100%",

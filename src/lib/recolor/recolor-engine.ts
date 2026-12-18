@@ -9,6 +9,7 @@ import {
 import type {
   CustomTokenEntry,
   ElementOverride,
+  ElementStyleProps,
   ExtractedWebsiteEvidence,
   RecolorPreviewBundle,
   SemanticTokenSet,
@@ -72,6 +73,12 @@ export function sanitizeHtmlForPreview(rawHtml: string, baseUrl: string): string
   $("img, figure").attr("data-chroma-el", "el-images");
   $("svg, [class*='chart']").attr("data-chroma-el", "el-charts");
   $("footer").attr("data-chroma-el", "el-footer");
+  $('[class*="announcement"], [class*="promo-bar"], [id*="announcement"]').attr("data-chroma-el", "el-announcement");
+  $('input[type="search"], [role="search"], input[placeholder*="search" i]').attr("data-chroma-el", "el-search");
+  $('[class*="product-card"], [class*="product_card"], [data-asin], [data-component-type*="product"], [class*="product-item"]').attr("data-chroma-el", "el-product-cards");
+  $('[class*="price"], [data-testid*="price"]').attr("data-chroma-el", "el-pricing");
+  $('[class*="rating"], [class*="stars"]').attr("data-chroma-el", "el-ratings");
+  $('[class*="add-to-cart"], [id*="add-to-cart"]').attr("data-chroma-el", "el-cta-cart");
 
   // Resolve relative stylesheet and image URLs to absolute HTTPS/HTTP URLs
   $("link[href]").each((_, el) => {
@@ -148,54 +155,182 @@ export function buildSourceColorMap(
   };
 }
 
+function sanitizeCssVal(v: string): string {
+  return v.replace(/[{};<>]/g, "").trim();
+}
+
+function collectStylePropDeclarations(props: ElementStyleProps): string[] {
+  const baseProps: string[] = [];
+  if (props.gradient) {
+    baseProps.push(`  background: ${sanitizeCssVal(props.gradient)} !important;`);
+  } else if (props.background) {
+    baseProps.push(`  background-color: ${sanitizeCssVal(props.background)} !important;`);
+  }
+  if (props.text) baseProps.push(`  color: ${sanitizeCssVal(props.text)} !important;`);
+  if (props.border) baseProps.push(`  border-color: ${sanitizeCssVal(props.border)} !important;`);
+  if (props.borderRadius) baseProps.push(`  border-radius: ${sanitizeCssVal(props.borderRadius)} !important;`);
+  if (typeof props.opacity === "number") baseProps.push(`  opacity: ${props.opacity} !important;`);
+
+  // Typography
+  if (props.fontFamily) baseProps.push(`  font-family: ${sanitizeCssVal(props.fontFamily)} !important;`);
+  if (props.fontSize) baseProps.push(`  font-size: ${sanitizeCssVal(props.fontSize)} !important;`);
+  if (props.fontWeight) baseProps.push(`  font-weight: ${sanitizeCssVal(props.fontWeight)} !important;`);
+  if (props.lineHeight) baseProps.push(`  line-height: ${sanitizeCssVal(props.lineHeight)} !important;`);
+  if (props.letterSpacing) baseProps.push(`  letter-spacing: ${sanitizeCssVal(props.letterSpacing)} !important;`);
+  if (props.textAlign) baseProps.push(`  text-align: ${sanitizeCssVal(props.textAlign)} !important;`);
+  if (props.textDecoration) baseProps.push(`  text-decoration: ${sanitizeCssVal(props.textDecoration)} !important;`);
+
+  // Layout & Spacing
+  if (props.width) baseProps.push(`  width: ${sanitizeCssVal(props.width)} !important;`);
+  if (props.height) baseProps.push(`  height: ${sanitizeCssVal(props.height)} !important;`);
+  if (props.padding) baseProps.push(`  padding: ${sanitizeCssVal(props.padding)} !important;`);
+  if (props.margin) baseProps.push(`  margin: ${sanitizeCssVal(props.margin)} !important;`);
+  if (props.gap) baseProps.push(`  gap: ${sanitizeCssVal(props.gap)} !important;`);
+  if (props.display) baseProps.push(`  display: ${sanitizeCssVal(props.display)} !important;`);
+  if (props.justifyContent) baseProps.push(`  justify-content: ${sanitizeCssVal(props.justifyContent)} !important;`);
+  if (props.alignItems) baseProps.push(`  align-items: ${sanitizeCssVal(props.alignItems)} !important;`);
+  if (props.position) baseProps.push(`  position: ${sanitizeCssVal(props.position)} !important;`);
+
+  // Effects & Media
+  if (props.boxShadow) baseProps.push(`  box-shadow: ${sanitizeCssVal(props.boxShadow)} !important;`);
+  if (props.filter) baseProps.push(`  filter: ${sanitizeCssVal(props.filter)} !important;`);
+  if (props.objectFit) baseProps.push(`  object-fit: ${sanitizeCssVal(props.objectFit)} !important;`);
+
+  // Motion & Animation
+  if (props.transitionDuration) baseProps.push(`  transition-duration: ${sanitizeCssVal(props.transitionDuration)} !important;`);
+  if (props.transitionTiming) baseProps.push(`  transition-timing-function: ${sanitizeCssVal(props.transitionTiming)} !important;`);
+  if (props.animationDuration) baseProps.push(`  animation-duration: ${sanitizeCssVal(props.animationDuration)} !important;`);
+  if (props.animationDelay) baseProps.push(`  animation-delay: ${sanitizeCssVal(props.animationDelay)} !important;`);
+
+  return baseProps;
+}
+
 function buildElementOverrideRules(
   elementOverrides: Record<string, ElementOverride>
 ): string {
   const rules: string[] = [];
+  const tabletRules: string[] = [];
+  const mobileRules: string[] = [];
 
   for (const ov of Object.values(elementOverrides)) {
     const sel = ov.selector;
     if (!sel) continue;
 
-    const baseProps: string[] = [];
-    if (ov.gradient) {
-      baseProps.push(`  background: ${ov.gradient} !important;`);
-    } else if (ov.background) {
-      baseProps.push(`  background-color: ${ov.background} !important;`);
+    if (ov.hidden) {
+      rules.push(`${sel} {\n  display: none !important;\n}`);
+      continue;
     }
-    if (ov.text) baseProps.push(`  color: ${ov.text} !important;`);
-    if (ov.border) baseProps.push(`  border-color: ${ov.border} !important;`);
-    if (ov.borderRadius) baseProps.push(`  border-radius: ${ov.borderRadius} !important;`);
-    if (typeof ov.opacity === "number") baseProps.push(`  opacity: ${ov.opacity} !important;`);
 
+    const baseProps = collectStylePropDeclarations(ov);
     if (baseProps.length > 0) {
       rules.push(`${sel} {\n${baseProps.join("\n")}\n}`);
     }
 
-    if (ov.text && (ov.elementId === "el-header" || ov.elementId === "el-cards" || ov.elementId === "el-footer" || ov.elementId === "el-hero")) {
-      rules.push(`${sel} h1, ${sel} h2, ${sel} h3, ${sel} p, ${sel} span, ${sel} a { color: ${ov.text} !important; }`);
+    if (
+      ov.text &&
+      ["el-header", "el-cards", "el-footer", "el-hero", "el-product-cards", "el-announcement"].includes(ov.elementId)
+    ) {
+      rules.push(`${sel} h1, ${sel} h2, ${sel} h3, ${sel} p, ${sel} span, ${sel} a { color: ${sanitizeCssVal(ov.text)} !important; }`);
     }
     if (ov.hover) {
-      rules.push(`${sel}:hover { background-color: ${ov.hover} !important; }`);
+      rules.push(`${sel}:hover { background-color: ${sanitizeCssVal(ov.hover)} !important; }`);
     }
     if (ov.active) {
-      rules.push(`${sel}:active { background-color: ${ov.active} !important; }`);
+      rules.push(`${sel}:active { background-color: ${sanitizeCssVal(ov.active)} !important; }`);
     }
     if (ov.focus) {
-      rules.push(`${sel}:focus-visible { outline: 2px solid ${ov.focus} !important; outline-offset: 2px !important; }`);
+      rules.push(`${sel}:focus-visible { outline: 2px solid ${sanitizeCssVal(ov.focus)} !important; outline-offset: 2px !important; }`);
     }
     if (ov.disabled) {
-      rules.push(`${sel}:disabled, ${sel}[aria-disabled="true"] { background-color: ${ov.disabled} !important; }`);
+      rules.push(`${sel}:disabled, ${sel}[aria-disabled="true"] { background-color: ${sanitizeCssVal(ov.disabled)} !important; }`);
     }
     if (ov.svgFill) {
-      rules.push(`${sel} svg, ${sel} path, ${sel} circle, ${sel} rect { fill: ${ov.svgFill} !important; }`);
+      rules.push(`${sel} svg, ${sel} path, ${sel} circle, ${sel} rect { fill: ${sanitizeCssVal(ov.svgFill)} !important; }`);
     }
     if (ov.svgStroke) {
-      rules.push(`${sel} svg, ${sel} path, ${sel} circle, ${sel} rect { stroke: ${ov.svgStroke} !important; }`);
+      rules.push(`${sel} svg, ${sel} path, ${sel} circle, ${sel} rect { stroke: ${sanitizeCssVal(ov.svgStroke)} !important; }`);
+    }
+
+    if (ov.tablet) {
+      const tProps = collectStylePropDeclarations(ov.tablet);
+      if (tProps.length > 0) tabletRules.push(`  ${sel} {\n${tProps.map((p) => `  ${p}`).join("\n")}\n  }`);
+    }
+    if (ov.mobile) {
+      const mProps = collectStylePropDeclarations(ov.mobile);
+      if (mProps.length > 0) mobileRules.push(`  ${sel} {\n${mProps.map((p) => `  ${p}`).join("\n")}\n  }`);
     }
   }
 
+  if (tabletRules.length > 0) {
+    rules.push(`@media (max-width: 1024px) {\n${tabletRules.join("\n")}\n}`);
+  }
+  if (mobileRules.length > 0) {
+    rules.push(`@media (max-width: 640px) {\n${mobileRules.join("\n")}\n}`);
+  }
+
   return rules.join("\n");
+}
+
+/**
+ * Safely applies user text copy & validated image source replacements inside the isolated
+ * preview iframe DOM while preserving originals in `data-chroma-orig-*` attributes for reset/undo.
+ */
+export function applyDomContentAndMediaOverrides(
+  doc: Document | null,
+  elementOverrides: Record<string, ElementOverride>
+): void {
+  if (!doc) return;
+
+  // Restore any previously overridden text/src whose override was removed/undone
+  doc.querySelectorAll("[data-chroma-orig-text]").forEach((el) => {
+    const id = el.getAttribute("data-chroma-el");
+    if (!id || !elementOverrides[id]?.textContent) {
+      el.textContent = el.getAttribute("data-chroma-orig-text");
+      el.removeAttribute("data-chroma-orig-text");
+    }
+  });
+  doc.querySelectorAll("img[data-chroma-orig-src]").forEach((img) => {
+    const id = img.closest("[data-chroma-el]")?.getAttribute("data-chroma-el") ?? "el-images";
+    if (!elementOverrides[id]?.imageSrc) {
+      const orig = img.getAttribute("data-chroma-orig-src");
+      if (orig !== null) img.setAttribute("src", orig);
+      img.removeAttribute("data-chroma-orig-src");
+    }
+  });
+
+  for (const ov of Object.values(elementOverrides)) {
+    if (ov.textContent !== undefined) {
+      const target =
+        doc.querySelector(`[data-chroma-el="${ov.elementId}"]`) ??
+        (ov.selector ? doc.querySelector(ov.selector) : null);
+      if (target && target.children.length === 0) {
+        if (!target.hasAttribute("data-chroma-orig-text")) {
+          target.setAttribute("data-chroma-orig-text", target.textContent ?? "");
+        }
+        target.textContent = ov.textContent;
+      }
+    }
+    if (ov.imageSrc) {
+      const safeUrl =
+        ov.imageSrc.startsWith("https://") ||
+        ov.imageSrc.startsWith("http://") ||
+        ov.imageSrc.startsWith("data:image/")
+          ? ov.imageSrc
+          : null;
+      if (safeUrl) {
+        const imgTarget =
+          (doc.querySelector(`[data-chroma-el="${ov.elementId}"] img`) as HTMLImageElement | null) ??
+          (doc.querySelector(`img[data-chroma-el="${ov.elementId}"]`) as HTMLImageElement | null) ??
+          (doc.querySelector("img") as HTMLImageElement | null);
+        if (imgTarget) {
+          if (!imgTarget.hasAttribute("data-chroma-orig-src")) {
+            imgTarget.setAttribute("data-chroma-orig-src", imgTarget.getAttribute("src") ?? "");
+          }
+          imgTarget.setAttribute("src", safeUrl);
+        }
+      }
+    }
+  }
 }
 
 /**

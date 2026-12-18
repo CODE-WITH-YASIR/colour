@@ -279,6 +279,70 @@ export function buildDiscoveredElementTree(
     });
   }
 
+  const ecom = structure.ecommerce;
+  if (ecom) {
+    if (ecom.hasAnnouncementBar) {
+      nodes.push({
+        id: "el-announcement",
+        category: "Announcement",
+        label: "Announcement / Promo Bar",
+        selector: '[class*="announcement"], [class*="promo-bar"], [id*="announcement"]',
+        tagName: "div",
+        properties: { background: primaryAccent, text: "#FFFFFF" },
+      });
+    }
+    if (ecom.searchBarCount > 0) {
+      nodes.push({
+        id: "el-search",
+        category: "Search",
+        label: `Search Input (${ecom.searchBarCount})`,
+        selector: 'input[type="search"], [role="search"], input[placeholder*="search" i]',
+        tagName: "input",
+        properties: { background: visual.surfaceHex, text: visual.primaryTextHex, border: borderHex },
+      });
+    }
+    if (ecom.productCardCount > 0) {
+      nodes.push({
+        id: "el-product-cards",
+        category: "Products",
+        label: `Product Cards (${ecom.productCardCount})`,
+        selector: '[class*="product-card"], [class*="product_card"], [data-asin], [data-component-type*="product"], [class*="product-item"]',
+        tagName: "article",
+        properties: { background: visual.surfaceHex, text: visual.primaryTextHex, border: borderHex, borderRadius: "10px" },
+      });
+    }
+    if (ecom.priceCount > 0) {
+      nodes.push({
+        id: "el-pricing",
+        category: "Pricing",
+        label: `Pricing Display (${ecom.priceCount})`,
+        selector: '[class*="price"], [data-testid*="price"]',
+        tagName: "span",
+        properties: { text: visual.primaryTextHex },
+      });
+    }
+    if (ecom.ratingCount > 0) {
+      nodes.push({
+        id: "el-ratings",
+        category: "Ratings",
+        label: `Ratings & Reviews (${ecom.ratingCount})`,
+        selector: '[class*="rating"], [class*="stars"]',
+        tagName: "div",
+        properties: { text: primaryAccent },
+      });
+    }
+    if (ecom.addToCartCount > 0) {
+      nodes.push({
+        id: "el-cta-cart",
+        category: "Cart",
+        label: `Add-to-Cart / Buy Actions (${ecom.addToCartCount})`,
+        selector: '[class*="add-to-cart"], [id*="add-to-cart"], button[name*="add"]',
+        tagName: "button",
+        properties: { background: primaryAccent, text: "#FFFFFF", borderRadius: "8px" },
+      });
+    }
+  }
+
   if (hasFooter) {
     nodes.push({
       id: "el-footer",

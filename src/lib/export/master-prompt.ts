@@ -2,11 +2,51 @@ import { formatHslCss, formatOklchCss, formatRgbCss, toColorCoordinates } from "
 import type {
   CustomTokenEntry,
   ElementOverride,
+  ElementStyleProps,
   RecommendedPalette,
   SemanticRoleKey,
   SemanticTokenSet,
   WebsiteAnalysisResult,
 } from "@/types/chroma";
+
+function formatElementProps(props: ElementStyleProps): string[] {
+  return [
+    props.background && `bg=${props.background}`,
+    props.text && `text=${props.text}`,
+    props.border && `border=${props.border}`,
+    props.hover && `hover=${props.hover}`,
+    props.active && `active=${props.active}`,
+    props.focus && `focus=${props.focus}`,
+    props.gradient && `gradient="${props.gradient}"`,
+    typeof props.opacity === "number" && `opacity=${props.opacity}`,
+    props.fontFamily && `fontFamily="${props.fontFamily}"`,
+    props.fontSize && `fontSize=${props.fontSize}`,
+    props.fontWeight && `fontWeight=${props.fontWeight}`,
+    props.lineHeight && `lineHeight=${props.lineHeight}`,
+    props.letterSpacing && `letterSpacing=${props.letterSpacing}`,
+    props.textAlign && `textAlign=${props.textAlign}`,
+    props.textDecoration && `textDecoration=${props.textDecoration}`,
+    props.textContent && `textContent=${JSON.stringify(props.textContent)}`,
+    props.width && `width=${props.width}`,
+    props.height && `height=${props.height}`,
+    props.padding && `padding="${props.padding}"`,
+    props.margin && `margin="${props.margin}"`,
+    props.gap && `gap=${props.gap}`,
+    props.display && `display=${props.display}`,
+    props.justifyContent && `justifyContent=${props.justifyContent}`,
+    props.alignItems && `alignItems=${props.alignItems}`,
+    props.position && `position=${props.position}`,
+    props.borderRadius && `borderRadius=${props.borderRadius}`,
+    props.boxShadow && `boxShadow="${props.boxShadow}"`,
+    props.filter && `filter="${props.filter}"`,
+    props.imageSrc && `imageSrc=${JSON.stringify(props.imageSrc)}`,
+    props.objectFit && `objectFit=${props.objectFit}`,
+    props.transitionDuration && `transitionDuration=${props.transitionDuration}`,
+    props.transitionTiming && `transitionTiming=${props.transitionTiming}`,
+    props.animationDuration && `animationDuration=${props.animationDuration}`,
+    props.animationDelay && `animationDelay=${props.animationDelay}`,
+  ].filter((item): item is string => Boolean(item));
+}
 
 export interface MasterPromptBuildParams {
   analysis: WebsiteAnalysisResult;
@@ -89,21 +129,20 @@ export function buildMasterImplementationPrompt(params: MasterPromptBuildParams)
   const elementSection =
     Object.values(elementOverrides).length > 0
       ? Object.values(elementOverrides)
-          .map(
-            (el) =>
-              `- **${el.label}** (\`${el.selector}\`): ${[
-                el.background && `bg=${el.background}`,
-                el.text && `text=${el.text}`,
-                el.border && `border=${el.border}`,
-                el.hover && `hover=${el.hover}`,
-                el.active && `active=${el.active}`,
-                el.focus && `focus=${el.focus}`,
-                el.gradient && `gradient="${el.gradient}"`,
-                typeof el.opacity === "number" && `opacity=${el.opacity}`,
-              ]
-                .filter(Boolean)
-                .join(", ")}`
-          )
+          .map((el) => {
+            const parts = [
+              ...formatElementProps(el),
+              el.hidden ? "hidden=true (display: none)" : undefined,
+              el.locked ? "locked=true (preserve verbatim)" : undefined,
+              el.tablet && formatElementProps(el.tablet).length > 0
+                ? `tablet(@media <=1024px): { ${formatElementProps(el.tablet).join(", ")} }`
+                : undefined,
+              el.mobile && formatElementProps(el.mobile).length > 0
+                ? `mobile(@media <=640px): { ${formatElementProps(el.mobile).join(", ")} }`
+                : undefined,
+            ].filter(Boolean);
+            return `- **${el.label}** (\`${el.selector}\`): ${parts.length > 0 ? parts.join(", ") : "default mapped tokens"}`;
+          })
           .join("\n")
       : "- Apply semantic role mapping uniformly across Header, Navigation, Hero, Cards, Forms, Primary/Secondary Buttons, and Footer.";
 
@@ -133,7 +172,7 @@ You are acting as a Principal Frontend & Design Systems Engineer modifying the t
 2. **Do NOT rebuild the project from scratch.**
 3. **Do NOT delete existing business logic, routes, hooks, tests, or unrelated features.**
 4. **Do NOT invent unavailable file paths** — verify exact paths present in the repository before modifying them.
-5. **Preserve existing layout geometry, spacing, and typography scale** unless contrast requires an explicit foreground/surface adjustment.
+5. **Preserve unedited layout geometry, spacing, and typography scale**; apply only the explicit element overrides listed in Section 10.
 6. Use the **exact HEX and OKLCH color codes** listed below — do not approximate or substitute random shades.
 7. Run lint, TypeScript check, build, and existing tests after making edits, and report every changed and unverified item honestly.
 

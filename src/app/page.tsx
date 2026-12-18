@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, Suspense, useState } from "react";
+import { useEffect, useRef, Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { ArrowRight, Globe, Layers, ShieldCheck, Sparkles } from "lucide-react";
 import { AnalysisProgressCard } from "@/components/AnalysisProgressCard";
@@ -22,9 +22,13 @@ function HomeContent() {
   const [analysis, setAnalysis] = useState<WebsiteAnalysisResult | null>(null);
   const [loadedProject, setLoadedProject] = useState<WorkspaceProject | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const skipProjectFetchIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!requestedId && !requestedProjectId) return;
+    if (requestedProjectId && requestedProjectId === skipProjectFetchIdRef.current) {
+      return;
+    }
     let active = true;
     (async () => {
       try {
@@ -145,6 +149,7 @@ function HomeContent() {
             setProgressEvents((prev) => [...prev, parsed as AnalysisProgressEvent]);
           } else if (eventName === "result") {
             const resObj = parsed as WebsiteAnalysisResult;
+            skipProjectFetchIdRef.current = resObj.id;
             setAnalysis(resObj);
             if (typeof window !== "undefined") {
               window.history.replaceState(null, "", `/?projectId=${encodeURIComponent(resObj.id)}`);
@@ -183,7 +188,7 @@ function HomeContent() {
     <div className="min-h-screen">
       <Navbar />
 
-      <main className="mx-auto max-w-[1380px] px-4 py-8 sm:px-6 sm:py-10">
+      <main className={analysis ? "mx-auto w-full max-w-none px-3 py-4 sm:px-5" : "mx-auto max-w-[1380px] px-4 py-8 sm:px-6 sm:py-10"}>
         {!analysis && !isAnalyzing ? (
           <div className="space-y-10">
             <section className="chroma-card chroma-grid-bg relative overflow-hidden px-6 py-10 sm:px-10 sm:py-12">
@@ -278,6 +283,7 @@ function HomeContent() {
                   onClick={() => {
                     setAnalysis(null);
                     setLoadedProject(null);
+                    skipProjectFetchIdRef.current = null;
                     setUploadedFiles([]);
                     setErrorMsg(null);
                     if (typeof window !== "undefined") {

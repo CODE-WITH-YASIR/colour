@@ -194,6 +194,15 @@ export interface BrowserCapturePayload {
   cardCount: number;
   imageCount: number;
   svgCount: number;
+  ecommerce?: {
+    hasAnnouncementBar: boolean;
+    searchBarCount: number;
+    productCardCount: number;
+    priceCount: number;
+    ratingCount: number;
+    discountBadgeCount: number;
+    addToCartCount: number;
+  };
   rootBg: string;
   rootText: string;
   colorEntries: Array<{
@@ -230,8 +239,9 @@ function hydrateHtmlSummaryDefaults(
   let parsedHeadings = Array.isArray(base.headings) ? base.headings : [];
   let parsedBodyText = typeof base.bodyText === "string" ? base.bodyText : "";
   let parsedDomNodes = typeof base.domNodes === "number" ? base.domNodes : 0;
+  let parsedEcommerce = base.ecommerce;
 
-  if (safeHtml && (!parsedTitle || parsedHeadings.length === 0 || parsedDomNodes === 0)) {
+  if (safeHtml && (!parsedTitle || parsedHeadings.length === 0 || parsedDomNodes === 0 || !parsedEcommerce)) {
     const $ = cheerio.load(safeHtml);
     if (!parsedTitle) parsedTitle = $("title").text().trim();
     if (!parsedBodyText) parsedBodyText = $("body").text().replace(/\s+/g, " ").trim().slice(0, 2400);
@@ -243,6 +253,17 @@ function hydrateHtmlSummaryDefaults(
         .filter(Boolean);
     }
     if (parsedDomNodes === 0) parsedDomNodes = $("*").length;
+    if (!parsedEcommerce) {
+      parsedEcommerce = {
+        hasAnnouncementBar: $('[class*="announcement"], [class*="promo-bar"], [id*="announcement"]').length > 0,
+        searchBarCount: $('input[type="search"], [role="search"], form[action*="search"]').length,
+        productCardCount: $('[class*="product-card"], [class*="product-item"], [data-product-id]').length,
+        priceCount: $('[class*="price"], [itemprop="price"], data[value]').length,
+        ratingCount: $('[class*="rating"], [class*="stars"], [aria-label*="out of 5"]').length,
+        discountBadgeCount: $('[class*="discount"], [class*="sale-badge"], [class*="badge-sale"]').length,
+        addToCartCount: $('button, a').filter((_, el) => /add to cart|buy now|add to bag/i.test($(el).text())).length,
+      };
+    }
   }
 
   return {
@@ -274,6 +295,7 @@ function hydrateHtmlSummaryDefaults(
     cardCount: typeof base.cardCount === "number" ? base.cardCount : 0,
     imageCount: typeof base.imageCount === "number" ? base.imageCount : 0,
     svgCount: typeof base.svgCount === "number" ? base.svgCount : 0,
+    ecommerce: parsedEcommerce,
     rootBg: typeof base.rootBg === "string" ? base.rootBg : "#FFFFFF",
     rootText: typeof base.rootText === "string" ? base.rootText : "#0F172A",
     colorEntries: Array.isArray(base.colorEntries) ? base.colorEntries : [],
@@ -730,6 +752,25 @@ async function captureViaPlaywrightBrowser(
         cardCount: document.querySelectorAll('[class*="card"], article').length,
         imageCount: document.querySelectorAll("img").length,
         svgCount: document.querySelectorAll("svg").length,
+        ecommerce: {
+          hasAnnouncementBar:
+            document.querySelectorAll('[class*="announcement"], [class*="promo-bar"], [id*="announcement"]').length > 0,
+          searchBarCount: document.querySelectorAll(
+            'input[type="search"], [role="search"], form[action*="search"]'
+          ).length,
+          productCardCount: document.querySelectorAll(
+            '[class*="product-card"], [class*="product-item"], [data-product-id]'
+          ).length,
+          priceCount: document.querySelectorAll('[class*="price"], [itemprop="price"], data[value]').length,
+          ratingCount: document.querySelectorAll('[class*="rating"], [class*="stars"], [aria-label*="out of 5"]')
+            .length,
+          discountBadgeCount: document.querySelectorAll(
+            '[class*="discount"], [class*="sale-badge"], [class*="badge-sale"]'
+          ).length,
+          addToCartCount: Array.from(document.querySelectorAll("button, a")).filter((el) =>
+            /add to cart|buy now|add to bag/i.test(el.textContent ?? "")
+          ).length,
+        },
         rootBg,
         rootText,
         colorEntries,
